@@ -14,7 +14,7 @@ function createTelemetry() {
     batteryVoltage: VEHICLE_CONFIG.battery.voltage, batteryCharge: 100, oilPressure: 0,
     fuelLevel: 100, oilLevel: 100, coolantLevel: 100, brakeFluidLevel: 100, transmissionFluidLevel: 100,
     tyrePressures: Object.fromEntries(WHEEL_IDS.map((id) => [id, VEHICLE_CONFIG.wheels.pressure])),
-    mechanicalRuntime: null, engineData: null, transmissionData: null, electricalData: null, ignitionData: null, drivetrainData: null, tyreData: [null,null,null,null], warnings: [],
+    mechanicalRuntime: null, engineData: null, transmissionData: null, electricalData: null, ignitionData: null, drivetrainData: null, tyreData: [null,null,null,null], axleData: [null,null,null,null], warnings: [],
   };
 }
 

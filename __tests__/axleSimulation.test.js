@@ -1,0 +1,26 @@
+import { describe, it, expect } from 'vitest';
+import { createAxleState, stepAxle, AXLE } from '../src/mechanics/axleSimulation.js';
+const healthy={bearingCondition:1,axleDamage:0,imbalance:0,rimDamage:0};
+const input={omega:40,radius:.32,load:3500,contact:true};
+const run=(settings={},motion={},dt=1,scale=1,secondary=false,state=createAxleState())=>stepAxle(state,{...healthy,...settings},{...input,...motion},dt,scale,secondary);
+describe('Wheel bearing and axle simulation',()=>{
+ it('healthy bearing adds no drag',()=>expect(run().drag).toBe(0));
+ it('wear increases bearing drag',()=>expect(run({bearingCondition:.4}).drag).toBeGreaterThan(0));
+ it('seizure adds substantial resistance',()=>expect(run({bearingCondition:0}).drag).toBeGreaterThan(3000));
+ it('fully failed bearing reports full seizure',()=>expect(run({bearingCondition:0}).seizure).toBe(1));
+ it('healthy bearing is not seized',()=>expect(run().seizure).toBe(0));
+ it('airborne wheel adds no contact drag',()=>expect(run({bearingCondition:0},{contact:false}).drag).toBe(0));
+ it('worn rotating bearing heats',()=>expect(run({bearingCondition:.3}).temperature).toBeGreaterThan(20));
+ it('stationary hot bearing cools',()=>{const s=createAxleState();s.temperature=100;expect(run({}, {omega:0},1,1,false,s).temperature).toBeLessThan(100);});
+ it('accelerated time heats faster',()=>expect(run({bearingCondition:.3},{},1,10).temperature).toBeGreaterThan(run({bearingCondition:.3}).temperature));
+ it('secondary damage off prevents wear',()=>expect(run({bearingCondition:.1},{},10,60,false).wear).toBe(0));
+ it('secondary damage on allows wear',()=>expect(run({bearingCondition:.1},{},10,60,true).wear).toBeGreaterThan(0));
+ it('imbalance increases vibration',()=>expect(run({imbalance:1}).vibration).toBeGreaterThan(run().vibration));
+ it('vibration increases with speed',()=>expect(run({imbalance:.5},{omega:30}).vibration).toBeGreaterThan(run({imbalance:.5},{omega:10}).vibration));
+ it('stationary imbalance adds no vibration',()=>expect(run({imbalance:1},{omega:0}).vibration).toBe(0));
+ it('vibration is capped',()=>expect(run({imbalance:1},{omega:1000}).vibration).toBeLessThanOrEqual(AXLE.maxVibration));
+ it('bent rim causes runout and wobble',()=>{const a=run({rimDamage:1});expect(a.runout).toBeGreaterThan(0);expect(a.wobble).toBeGreaterThan(0);});
+ it('axle damage adds resistance',()=>expect(run({axleDamage:1}).drag).toBeGreaterThan(0));
+ it('changing configured condition clears accumulated wear',()=>{const s=createAxleState(.3);s.wear=.2;expect(run({bearingCondition:1},{omega:0},1,1,false,s).wear).toBe(0);});
+ it('states are independent',()=>{const a=createAxleState(),b=createAxleState();run({bearingCondition:0},{},1,1,false,a);expect(b.temperature).toBe(20);});
+});
