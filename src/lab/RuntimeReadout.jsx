@@ -4,6 +4,7 @@ import useSettingsStore from "../store/useSettingsStore.js";
 import { SIMULATION_SPEEDS } from "../mechanics/mechanicalRuntime.js";
 import TransmissionReadout from "./TransmissionReadout.jsx";
 import ElectricalReadout from "./ElectricalReadout.jsx";
+import IgnitionReadout from "./IgnitionReadout.jsx";
 import EngineReadout from "./EngineReadout.jsx";
 import { WHEEL_IDS } from "../vehicle/vehicleConfig.js";
 
@@ -22,7 +23,7 @@ function Meter({ label, value, max = 1, unit = "%", scale = 100, warning = null 
 }
 
 export function CategoryRuntime(props) {
-  return props.category === "battery" ? <ElectricalReadout /> : props.category === "engine" ? <EngineReadout /> : props.category === "transmission" ? <TransmissionReadout /> : <FluidReadout {...props} />;
+  return props.category === "ignition" ? <IgnitionReadout /> : props.category === "battery" ? <ElectricalReadout /> : props.category === "engine" ? <EngineReadout /> : props.category === "transmission" ? <TransmissionReadout /> : <FluidReadout {...props} />;
 }
 
 function FluidReadout({ category, wheel }) {

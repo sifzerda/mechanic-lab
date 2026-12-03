@@ -41,7 +41,7 @@ function tick(s, spec, settings, input, dt) {
   const demand = clamp(input.throttle ?? 0, 0, 1);
   const health = engineHealth(settings);
   const multiplier = clamp(settings.torqueMultiplier, 0, 2);
-  const capacity = health * multiplier;
+  const capacity = health * multiplier * clamp(input.ignitionFactor ?? 1, 0, 1);
   const fuel = input.fuelAvailable !== false;
   // Until the starter system arrives, restart automatically on a new accelerator request
   // if combustion is viable. A held accelerator cannot repeatedly restart a stalled engine.

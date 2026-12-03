@@ -23,6 +23,7 @@ function publish(controller, runtime) {
 
 export default function Car({ bodyRef }) {
   const controllerRef = useRef(null);
+  const visualRef = useRef(null);
   const runtimeRef = useRef(null);
   const telemetryTimer = useRef(0);
   const lastReset = useRef(useInputStore.getState().resetRequest);
@@ -47,10 +48,16 @@ export default function Car({ bodyRef }) {
     };
   }, [world, rapier, bodyRef]);
 
-  useFrame(() => {
+  useFrame(({ clock }) => {
     const controller = controllerRef.current;
     const runtime = runtimeRef.current;
     if (!controller || !runtime) return;
+    if (visualRef.current && !useSettingsStore.getState().paused) {
+      const roughness = controller.engineState.running ? controller.ignitionState.vibration : 0;
+      const t = clock.elapsedTime;
+      visualRef.current.position.y = Math.sin(t * 48) * roughness * 0.012;
+      visualRef.current.rotation.z = Math.sin(t * 37) * roughness * 0.008;
+    }
     const input = useInputStore.getState();
     let changed = runtime.sync(useMechanicStore.getState());
     if (input.resetRequest !== lastReset.current) {
@@ -91,7 +98,7 @@ export default function Car({ bodyRef }) {
   return (
     <RigidBody ref={bodyRef} type="dynamic" colliders={false} position={physics.spawnPosition} linearDamping={physics.linearDamping} angularDamping={physics.angularDamping} additionalSolverIterations={2} canSleep={false} ccd>
       <CuboidCollider args={[chassis.width / 2, 0.25, chassis.length / 2]} density={0} friction={0.35} restitution={0} />
-      <CarBody />
+      <group ref={visualRef}><CarBody /></group>
       {WHEEL_IDS.map((id, index) => <Wheel key={id} index={index} controllerRef={controllerRef} />)}
       <VehicleDebug controllerRef={controllerRef} />
     </RigidBody>

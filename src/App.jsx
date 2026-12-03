@@ -1,3 +1,4 @@
+// src/App.jsx
 import { Keyboard, Mouse, Camera } from "lucide-react";
 import Toolbar from "./components/Toolbar";
 import Sandbox from "./components/Sandbox";

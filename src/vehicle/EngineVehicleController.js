@@ -3,6 +3,7 @@ import { VehicleController } from "./VehicleController.js";
 import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig.js";
 import { createEngineState, stepEngine, engineTelemetry, omegaToRPM, rpmToOmega, engineHealth } from "../mechanics/engineSimulation.js";
 import { createElectricalState, stepElectrical } from "../mechanics/electricalSimulation.js";
+import { createIgnitionState, stepIgnition, ignitionHealth, ignitionTelemetry } from "../mechanics/ignitionSimulation.js";
 const { engine, wheels } = VEHICLE_CONFIG;
 import { createTransmissionState, stepTransmission } from "../mechanics/transmissionSimulation.js";
 import useSettingsStore from "../store/useSettingsStore.js";
@@ -20,6 +21,8 @@ export class EngineVehicleController extends VehicleController {
     this.transmissionData = null;
     this.engineResetEpochs = null;
     this.electrical = createElectricalState();
+    this.ignitionState = createIgnitionState();
+    this.ignitionSettings = null;
     this.engineState.running = false;
     this.engineState.omega = 0;
     this.runtime = null;
@@ -41,6 +44,8 @@ export class EngineVehicleController extends VehicleController {
       this.engineBrakeForce = 0;
       this.gear = 0;
     }
+    if (this.engineResetEpochs && ["ignition", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.ignitionState = createIgnitionState();
+    this.ignitionSettings = storeState.mechanics.ignition;
     this.engineResetEpochs = epochs;
   }
   calculateDriveForce() { return this.driveForce; }
@@ -66,7 +71,7 @@ export class EngineVehicleController extends VehicleController {
     const charge = this.runtime.state.levels.batteryCharge;
     const power = stepElectrical(electrical, mechanics.battery, charge, {
       running: this.engineState.running, rpm: omegaToRPM(this.engineState.omega), startHeld: input.startHeld, safeToStart,
-      canFire: this.fuelAvailable && engineHealth(mechanics.engine) * mechanics.engine.torqueMultiplier >= 0.22,
+      canFire: this.fuelAvailable && engineHealth(mechanics.engine) * mechanics.engine.torqueMultiplier * ignitionHealth(mechanics.ignition) >= 0.22,
     }, dt, preferences.simulationSpeed, VEHICLE_CONFIG.battery.capacityAh);
     this.runtime.state.levels.batteryCharge = power.charge;
     this.electricalSupply = power.electricalSupply;
@@ -91,7 +96,10 @@ export class EngineVehicleController extends VehicleController {
     const engagement = result.engagement * path * clamp(axleCapacity, 0, 1);
     const shaftRPM = omegaToRPM(speed / wheels.radius * Math.abs(ratio));
     this.transmissionData = { mode, gear: this.gear, targetGear: this.gearState.targetGear, shifting: this.gearState.shifting, remaining: this.gearState.remaining, rejected: this.gearState.rejected, ratio, engagement, slipRPM: Math.abs(engineRPM - shaftRPM), shaftRPM, efficiency, fluid: this.transmissionFluid };
+    this.ignitionSettings = mechanics.ignition;
+    const ignitionFactor = stepIgnition(this.ignitionState, mechanics.ignition, engineRPM, this.engineState.running && this.electricalSupply && this.fuelAvailable && !this.engineState.limiter, dt);
     stepEngine(this.engineState, engine, mechanics.engine, {
+      ignitionFactor,
       throttle: throttleMatches || gear === 0 ? Math.abs(demand) : 0,
       shaftOmega: speed / wheels.radius * Math.abs(ratio), engagement: electrical.cranking ? 0 : engagement, fuelAvailable: this.fuelAvailable, externalIgnition: true, electricalSupply: this.electricalSupply,
     }, dt);
@@ -114,7 +122,7 @@ export class EngineVehicleController extends VehicleController {
   getTelemetry() {
     const base = super.getTelemetry();
     const engineValues = engineTelemetry(this.engineState);
-    return { ...base, ...engineValues, batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, gear: this.gear, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
+    return { ...base, ...engineValues, batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
   }
   reset() {
     super.reset();
