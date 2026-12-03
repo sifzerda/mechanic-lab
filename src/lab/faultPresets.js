@@ -13,7 +13,7 @@ export const FAULT_PRESETS = {
   suspension: [preset("Worn shock absorber", { dampingMultiplier: 0.1 }, "Reduces damping and allows repeated bouncing."), preset("Broken spring", { springDamage: 1 }, "Removes spring support at the selected corner."), preset("Soft suspension", { stiffnessMultiplier: 0.4 }, "Increases suspension compression."), preset("Leaking shock", { damperCondition: 0.2 }, "Reduced damping."), preset("Worn bushings", { bushingCondition: 0.2 }, "Increased camber deflection and reduced lateral grip."), preset("Weak rebound", { reboundMultiplier: 0.2 }, "Reduced extension damping.")],
   steering: [preset("Lost steering assistance", { assistance: 0 }, "Approximated as slower keyboard steering response."), preset("Restricted steering", { maxAngle: 10 }, "Increases turning radius."), preset("Worn steering rack", { rackCondition: .2 }, "Increased steering play and reduced response."), preset("Left toe misalignment", { leftToe: 4 }, "Asymmetric steering offset."), preset("Weak self-centring", { returnStrength: .1 }, "Slower steering return.")],
   brakes: [preset("Weak brake", { efficiency: 0.2 }, "Reduces service braking at the selected wheel."), preset("Seized caliper", { caliperSeizure: 1 }, "Introduces persistent wheel resistance.")],
-  hydraulics: [preset("Brake fluid leak", { brakeFluidLeak: 1 }, "Progressive fluid loss reduces service braking."), preset("Low hydraulic pressure", { brakePressure: 0.15 }, "Reduces service braking.")],
+  hydraulics: [preset("Failed master cylinder", {masterCylinderCondition:0}, "Loss of hydraulic service braking."), preset("Air in lines", {airInLines:.8}, "Reduced hydraulic pressure."), preset("Failed booster", {boosterCondition:0}, "Reduced brake assistance."), preset("Brake fluid leak", { brakeFluidLeak: 1 }, "Progressive fluid loss reduces service braking."), preset("Low hydraulic pressure", { brakePressure: 0.15 }, "Reduces service braking.")],
   cooling: [preset("Coolant leak", { coolantLeak: 0.8 }, "Progressive coolant loss; thermal consequences are pending.", "runtime"), preset("Failed water pump", { pumpEfficiency: 0 }, "Coolant circulation simulation is pending.", "planned")],
   lubrication: [preset("Oil leak", { oilLeak: 0.8 }, "Progressive oil loss; oil pressure and wear are pending.", "runtime"), preset("Failed oil pump", { pumpEfficiency: 0 }, "Oil pressure simulation is pending.", "planned")],
   fuel: [preset("Empty tank", { initialFuel: 0 }, "Empty tank stops combustion; fuel consumption is pending.", "approximate"), preset("Fuel leak", { fuelLeak: 0.8 }, "Progressive fuel loss; engine stops when the tank empties.", "approximate"), preset("Weak fuel pump", { pumpEfficiency: 0.2 }, "Fuel delivery simulation is pending.", "planned")],
@@ -39,7 +39,7 @@ const FAULT_RULES = {
   suspension: { ...rules(["damperCondition", "bushingCondition", "compressionMultiplier", "reboundMultiplier"], ["springDamage"]), dampingMultiplier: (value) => value < 0.5 },
   steering: rules(["assistance", "rackCondition", "returnStrength"], ["backlash"], ["toeOffset", "leftToe", "rightToe"]),
   brakes: rules(["efficiency", "padCondition"], ["caliperSeizure"]),
-  hydraulics: rules(["initialBrakeFluid", "brakePressure"], ["brakeFluidLeak"]),
+  hydraulics: rules(["initialBrakeFluid", "brakePressure", "masterCylinderCondition", "boosterCondition"], ["brakeFluidLeak", "airInLines"]),
   cooling: rules(["initialCoolant", "radiatorEfficiency", "pumpEfficiency", "fanEfficiency"], ["coolantLeak"]),
   lubrication: rules(["initialOil", "pumpEfficiency"], ["oilLeak"]),
   fuel: rules(["initialFuel", "pumpEfficiency", "injectorEfficiency"], ["fuelLeak"]),
@@ -56,7 +56,7 @@ const LIVE = {
   tyres: ["initialPressure", "tread", "gripMultiplier", "puncture"], axles: ["bearingCondition", "axleDamage", "imbalance", "rimDamage"],
   suspension: ["stiffnessMultiplier", "dampingMultiplier", "travelMultiplier", "springDamage", "compressionMultiplier", "reboundMultiplier", "damperCondition", "bushingCondition"],
   steering: ["assistance", "maxAngle", "backlash", "toeOffset", "rackCondition", "leftToe", "rightToe", "returnStrength"], brakes: ["efficiency", "padCondition", "caliperSeizure"],
-  hydraulics: ["initialBrakeFluid", "brakeFluidLeak", "brakePressure"],
+  hydraulics: ["initialBrakeFluid", "brakeFluidLeak", "brakePressure", "masterCylinderCondition", "boosterCondition", "airInLines"],
 };
 const RUNTIME = { battery: ["initialCharge", "parasiticDrain"], transmission: ["fluidLeak"], cooling: ["initialCoolant", "coolantLeak"], lubrication: ["initialOil", "oilLeak"], fuel: ["initialFuel", "fuelLeak"] };
 

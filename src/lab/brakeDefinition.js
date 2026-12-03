@@ -1,0 +1,2 @@
+const parameter=(id,label,description)=>({id,label,description,min:0,max:1,step:.05,unit:"%",scale:100});
+export const HYDRAULIC_PARAMETERS=[parameter("masterCylinderCondition","Master cylinder condition","Loss of hydraulic pressure with wear."),parameter("boosterCondition","Brake booster condition","Reduces assisted braking when damaged."),parameter("airInLines","Air in brake lines","Reduces effective hydraulic pressure.")];

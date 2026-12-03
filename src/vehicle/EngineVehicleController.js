@@ -1,3 +1,4 @@
+import { createBrakeState, hydraulicPressure, stepBrake } from "../mechanics/brakeSimulation.js";
 import { createSteeringState, stepSteering } from "../mechanics/steeringSimulation.js";
 import { createSuspensionState, stepSuspension } from "../mechanics/suspensionSimulation.js";
 import { Vector3, Quaternion } from "three";
@@ -39,6 +40,8 @@ export class EngineVehicleController extends VehicleController {
     this.suspensionStates = WHEEL_IDS.map(() => createSuspensionState());
     this.suspensionImpulse = new Vector3();
     this.steeringState = createSteeringState();
+    this.brakeStates = WHEEL_IDS.map(() => createBrakeState());
+    this.hydraulicData = null;
     this.seizureAngles = [0,0,0,0];
     this.tyreVectors = { forward: new Vector3(), side: new Vector3(), velocity: new Vector3(), rotation: new Quaternion() };
     this.electricalSupply = false;
@@ -71,6 +74,9 @@ export class EngineVehicleController extends VehicleController {
       if (["all", "suspension", `suspension:${id}`].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.suspensionStates[i] = createSuspensionState();
     });
     if (this.engineResetEpochs && ["steering", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.steeringState = createSteeringState();
+    if (this.engineResetEpochs) WHEEL_IDS.forEach((id,i) => {
+      if (["all", "brakes", `brakes:${id}`].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.brakeStates[i] = createBrakeState();
+    });
     this.ignitionSettings = storeState.mechanics.ignition;
     this.engineResetEpochs = epochs;
   }
@@ -99,7 +105,7 @@ export class EngineVehicleController extends VehicleController {
       const longitudinalSpeed = vectors.velocity.dot(vectors.forward), lateralSpeed = vectors.velocity.dot(vectors.side);
       const oldRadius = this.tyreStates[i].data?.radius ?? wheels.radius;
       const spin = i < 2 ? this.drivetrainState.spin[i] : 0;
-      const serviceBrake = this.brake * mechanics.brakes[id].efficiency * mechanics.brakes[id].padCondition * mechanics.hydraulics.brakePressure * mechanics.hydraulics.initialBrakeFluid;
+      const serviceBrake = (this.brakeStates[i].data?.force ?? 0) / Math.max(1, (this.tyreStates[i].data?.load ?? 3500) * (this.tyreStates[i].data?.grip ?? 1));
       const locked = Math.max(serviceBrake, i >= 2 && this.currentHandbrake ? 1 : 0, this.axleStates[i].data?.seizure ?? 0);
       const data = stepTyre(this.tyreStates[i], mechanics.tyres[id], { pressure: mechanics.tyres[id].initialPressure, surface: point ? surfaceAt(point.x,point.z) : "airborne", contact, load: contact ? Math.min(VEHICLE_CONFIG.physics.maxSuspensionForce,v.wheelSuspensionForce(i) ?? 0) : 0, longitudinalSpeed,lateralSpeed,wheelOmega: longitudinalSpeed/oldRadius*(1-Math.min(1,locked)**3)+spin, radius:wheels.radius,reference:wheels.pressure },dt,scale);
       v.setWheelRadius(i,data.radius);
@@ -217,7 +223,16 @@ export class EngineVehicleController extends VehicleController {
     const nominalTyres = Object.fromEntries(WHEEL_IDS.map(id => [id,{...mechanics.tyres[id],initialPressure:wheels.pressure}]));
     // The new axle model owns bearing drag; neutralise the legacy bearing penalty.
     const nominalAxles = Object.fromEntries(WHEEL_IDS.map(id => [id,{...mechanics.axles[id],bearingCondition:1}]));
-    super.applyWheelControls(input, {...mechanics,tyres:nominalTyres,axles:nominalAxles}, dt);
+    const neutralBrakes = Object.fromEntries(WHEEL_IDS.map(id => [id,{...mechanics.brakes[id],efficiency:0,caliperSeizure:0}]));
+    super.applyWheelControls({...input,handbrake:false}, {...mechanics,tyres:nominalTyres,axles:nominalAxles,brakes:neutralBrakes}, dt);
+    const pressure = hydraulicPressure(mechanics.hydraulics,this.brake,this.engineState.running);
+    this.hydraulicData = { pressure, fluid: mechanics.hydraulics.initialBrakeFluid, pedal: this.brake, boosted: this.engineState.running };
+    WHEEL_IDS.forEach((id,i) => {
+      const tyre=this.tyreStates[i].data, front=i<2;
+      const maxForce=VEHICLE_CONFIG.physics.maxBrakeForce*(front ? VEHICLE_CONFIG.brakes.frontBias : 1-VEHICLE_CONFIG.brakes.frontBias)/2;
+      const brake=stepBrake(this.brakeStates[i],mechanics.brakes[id],{pressure,maxForce,handbrakeForce:!front && input.handbrake ? VEHICLE_CONFIG.physics.maxHandbrakeForce/2 : 0,speed:tyre.longitudinalSpeed,contact:tyre.contact,traction:tyre.load*tyre.grip},dt,preferences.simulationSpeed,preferences.secondaryDamage);
+      this.controller.setWheelBrake(i,(this.controller.wheelBrake(i) ?? 0)+brake.force*dt);
+    });
     const left = this.controller.wheelSteering(0) ?? 0, right = this.controller.wheelSteering(1) ?? 0;
     const steering = stepSteering(this.steeringState, mechanics.steering, { target:(left+right)/2,left,right,speed:this.signedSpeed },dt,preferences.simulationSpeed,preferences.secondaryDamage);
     this.controller.setWheelSteering(0,steering.left);
@@ -247,7 +262,7 @@ export class EngineVehicleController extends VehicleController {
   getTelemetry() {
     const base = super.getTelemetry();
     const engineValues = engineTelemetry(this.engineState);
-    return { ...base, ...engineValues, steeringData: this.steeringState.data ? {...this.steeringState.data} : null, suspensionData: this.suspensionStates.map(s=>s.data ? {...s.data} : null), axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.steeringState.data?.health < .3 ? [{id:"steering-rack",label:"Severe steering rack wear"}] : []), ...this.suspensionStates.flatMap((s,i)=>s.data?.temperature > 110 ? [{id:`damper-hot-${i}`,label:`${WHEEL_IDS[i]} damper overheating`}] : []), ...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
+    return { ...base, ...engineValues, brakeData: this.brakeStates.map(s=>s.data ? {...s.data} : null), hydraulicData: this.hydraulicData, steeringData: this.steeringState.data ? {...this.steeringState.data} : null, suspensionData: this.suspensionStates.map(s=>s.data ? {...s.data} : null), axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...this.brakeStates.flatMap((s,i)=>s.data?.temperature > 350 ? [{id:`brake-hot-${i}`,label:`${WHEEL_IDS[i]} brake overheating`}] : s.data?.pad < .15 ? [{id:`brake-pad-${i}`,label:`${WHEEL_IDS[i]} brake pads worn`}] : []), ...(this.hydraulicData?.fluid < .2 ? [{id:"hydraulic-low",label:"Brake hydraulic fluid critically low"}] : []), ...(this.steeringState.data?.health < .3 ? [{id:"steering-rack",label:"Severe steering rack wear"}] : []), ...this.suspensionStates.flatMap((s,i)=>s.data?.temperature > 110 ? [{id:`damper-hot-${i}`,label:`${WHEEL_IDS[i]} damper overheating`}] : []), ...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
   }
   reset() {
     super.reset();
