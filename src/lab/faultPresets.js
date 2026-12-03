@@ -1,0 +1,92 @@
+// Presets configure existing parameters; they do not replace an entire category.
+const preset = (label, values, description, status = "approximate") => ({ label, values, description, status });
+
+export const FAULT_PRESETS = {
+  chassis: [preset("Heavy load", { massMultiplier: 1.5 }, "More mass and inertia; slower response."), preset("High centre of mass", { centerOfMassHeight: 0.4 }, "Increased pitch and roll.")],
+  engine: [preset("Low compression", { compression: 0.35 }, "Reduced drive force."), preset("Severe engine damage", { damage: 0.8 }, "Reduced drive force.")],
+  battery: [preset("Flat battery", { initialCharge: 0 }, "Set the starting charge to zero. Starter failure is not simulated yet.", "runtime"), preset("Parasitic drain", { parasiticDrain: 1 }, "Progressively drains the battery.", "runtime"), preset("Failed alternator", { alternatorEfficiency: 0 }, "Charging behaviour will be implemented with the electrical system.", "planned")],
+  ignition: [preset("Cylinder 1 misfire", { cylinder1: 0 }, "Disable ignition on cylinder one. Combustion simulation is pending.", "planned"), preset("Worn spark plugs", { cylinder1: 0.5, cylinder2: 0.5, cylinder3: 0.5, cylinder4: 0.5 }, "Reduce ignition reliability on all cylinders.", "planned")],
+  transmission: [preset("Slipping clutch", { clutchEfficiency: 0.25 }, "Reduced drive force; actual clutch slip and RPM coupling are pending."), preset("Fluid leak", { fluidLeak: 0.8 }, "Progressively loses transmission fluid.", "runtime")],
+  drivetrain: [preset("Failed driveshaft", { driveshaftCondition: 0 }, "Removes powered acceleration."), preset("Worn differential", { differentialEfficiency: 0.4 }, "Reduces torque transfer.")],
+  tyres: [preset("Flat tyre", { initialPressure: 0 }, "Immediate loss of pressure, reduced grip and increased drag."), preset("Slow puncture", { puncture: 0.15 }, "Progressive pressure loss."), preset("Rapid puncture", { puncture: 1 }, "Rapid progressive pressure loss."), preset("Worn tread", { tread: 0.1 }, "Reduces grip in the current simplified tyre model.")],
+  axles: [preset("Worn bearing", { bearingCondition: 0.1 }, "Increases rolling resistance."), preset("Damaged axle", { axleDamage: 0.8 }, "Reduces drive force on a powered wheel.")],
+  suspension: [preset("Worn shock absorber", { dampingMultiplier: 0.1 }, "Reduces damping and allows repeated bouncing."), preset("Broken spring", { springDamage: 1 }, "Removes spring support at the selected corner."), preset("Soft suspension", { stiffnessMultiplier: 0.4 }, "Increases suspension compression.")],
+  steering: [preset("Lost steering assistance", { assistance: 0 }, "Approximated as slower keyboard steering response."), preset("Restricted steering", { maxAngle: 10 }, "Increases turning radius.")],
+  brakes: [preset("Weak brake", { efficiency: 0.2 }, "Reduces service braking at the selected wheel."), preset("Seized caliper", { caliperSeizure: 1 }, "Introduces persistent wheel resistance.")],
+  hydraulics: [preset("Brake fluid leak", { brakeFluidLeak: 1 }, "Progressive fluid loss reduces service braking."), preset("Low hydraulic pressure", { brakePressure: 0.15 }, "Reduces service braking.")],
+  cooling: [preset("Coolant leak", { coolantLeak: 0.8 }, "Progressive coolant loss; thermal consequences are pending.", "runtime"), preset("Failed water pump", { pumpEfficiency: 0 }, "Coolant circulation simulation is pending.", "planned")],
+  lubrication: [preset("Oil leak", { oilLeak: 0.8 }, "Progressive oil loss; oil pressure and wear are pending.", "runtime"), preset("Failed oil pump", { pumpEfficiency: 0 }, "Oil pressure simulation is pending.", "planned")],
+  fuel: [preset("Empty tank", { initialFuel: 0 }, "Set fuel to zero; engine stalling is pending.", "runtime"), preset("Fuel leak", { fuelLeak: 0.8 }, "Progressive fuel loss.", "runtime"), preset("Weak fuel pump", { pumpEfficiency: 0.2 }, "Fuel delivery simulation is pending.", "planned")],
+  intake: [preset("Clogged air filter", { airRestriction: 0.8 }, "Airflow and power effects are pending.", "planned"), preset("Vacuum leak", { vacuumLeak: 0.6 }, "Mixture and idle effects are pending.", "planned"), preset("Exhaust leak", { exhaustLeak: 0.8 }, "Exhaust sound and visual effects are pending.", "planned")],
+};
+
+// Only parameters that describe faults/poor condition are classified as faults.
+// Other deviations (e.g. mass or spring tuning) remain ordinary modifications.
+const lower = (value, baseline) => value < baseline;
+const higher = (value, baseline) => value > baseline;
+const nonzero = (value) => value !== 0;
+const rules = (low = [], high = [], non = []) => Object.fromEntries([
+  ...low.map((key) => [key, lower]), ...high.map((key) => [key, higher]), ...non.map((key) => [key, nonzero]),
+]);
+const FAULT_RULES = {
+  engine: rules(["compression"], ["damage", "frictionMultiplier"]),
+  battery: rules(["initialCharge", "condition", "starterEfficiency", "alternatorEfficiency"], ["parasiticDrain"]),
+  ignition: rules(["cylinder1", "cylinder2", "cylinder3", "cylinder4"], [], ["timingOffset"]),
+  transmission: rules(["clutchEfficiency", "efficiency"], ["shiftDelay", "fluidLeak"]),
+  drivetrain: rules(["differentialEfficiency", "driveshaftCondition", "cvJointCondition"]),
+  tyres: { ...rules(["tread"], ["puncture"]), initialPressure: (value) => value < 27 || value > 42 },
+  axles: rules(["bearingCondition"], ["axleDamage", "imbalance", "rimDamage"]),
+  suspension: { ...rules([], ["springDamage"]), dampingMultiplier: (value) => value < 0.5 },
+  steering: rules(["assistance"], ["backlash"], ["toeOffset"]),
+  brakes: rules(["efficiency", "padCondition"], ["caliperSeizure"]),
+  hydraulics: rules(["initialBrakeFluid", "brakePressure"], ["brakeFluidLeak"]),
+  cooling: rules(["initialCoolant", "radiatorEfficiency", "pumpEfficiency", "fanEfficiency"], ["coolantLeak"]),
+  lubrication: rules(["initialOil", "pumpEfficiency"], ["oilLeak"]),
+  fuel: rules(["initialFuel", "pumpEfficiency", "injectorEfficiency"], ["fuelLeak"]),
+  intake: rules([], ["airRestriction", "vacuumLeak", "exhaustRestriction", "exhaustLeak"]),
+};
+
+// Runtime status of each parameter at Stage 5; this is not a diagnostic model.
+const LIVE = {
+  chassis: ["massMultiplier", "frontWeightBias", "centerOfMassHeight", "ackermann", "frontAntiRoll", "rearAntiRoll"],
+  engine: ["torqueMultiplier", "compression", "frictionMultiplier", "damage"],
+  transmission: ["clutchEfficiency", "efficiency"], drivetrain: ["differentialEfficiency", "driveshaftCondition"],
+  tyres: ["initialPressure", "tread", "gripMultiplier", "puncture"], axles: ["bearingCondition", "axleDamage"],
+  suspension: ["stiffnessMultiplier", "dampingMultiplier", "travelMultiplier", "springDamage"],
+  steering: ["assistance", "maxAngle"], brakes: ["efficiency", "padCondition", "caliperSeizure"],
+  hydraulics: ["initialBrakeFluid", "brakeFluidLeak", "brakePressure"],
+};
+const RUNTIME = { battery: ["initialCharge", "parasiticDrain"], transmission: ["fluidLeak"], cooling: ["initialCoolant", "coolantLeak"], lubrication: ["initialOil", "oilLeak"], fuel: ["initialFuel", "fuelLeak"] };
+
+export function getParameterStatus(category, parameter) {
+  if (LIVE[category]?.includes(parameter)) return "live";
+  if (RUNTIME[category]?.includes(parameter)) return "runtime";
+  return "planned";
+}
+
+export function isFault(category, parameter, value, baseline) {
+  return Boolean(FAULT_RULES[category]?.[parameter]?.(value, baseline));
+}
+
+export function getCategoryChanges(category, defaults, values) {
+  const changes = [];
+  const scopes = category.perWheel ? ["FL", "FR", "RL", "RR"] : [null];
+  for (const wheel of scopes) {
+    const current = wheel ? values[wheel] : values;
+    const baseline = wheel ? defaults[wheel] : defaults;
+    for (const definition of category.parameters) {
+      const value = current[definition.id];
+      const original = baseline[definition.id];
+      if (value === original) continue;
+      changes.push({ category: category.id, wheel, definition, value, original, fault: isFault(category.id, definition.id, value, original), status: getParameterStatus(category.id, definition.id) });
+    }
+  }
+  return changes;
+}
+
+export function getSelectionValue(values, parameter, wheel) {
+  if (wheel === null) return values[parameter];
+  if (wheel !== "all") return values[wheel][parameter];
+  const first = values.FL[parameter];
+  return ["FR", "RL", "RR"].every((id) => values[id][parameter] === first) ? first : null;
+}

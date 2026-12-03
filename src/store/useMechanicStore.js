@@ -1,78 +1,79 @@
-// src/store/useMechanicStore.js
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { createMechanicDefaults } from "../mechanics/mechanicDefaults";
-import { WHEEL_IDS } from "../vehicle/vehicleConfig";
+import { createMechanicDefaults } from "../mechanics/mechanicDefaults.js";
+import { WHEEL_IDS } from "../vehicle/vehicleConfig.js";
+
+const DEFAULTS = createMechanicDefaults();
 
 function mergeDefaults(defaults, saved) {
-  return Object.fromEntries(
-    Object.entries(defaults).map(([key, value]) => {
-      const previous = saved?.[key];
-
-      if (value !== null && typeof value === "object") {
-        return [key, mergeDefaults(value, previous)];
-      }
-
-      return [key, typeof previous === typeof value ? previous : value];
-    })
-  );
+  return Object.fromEntries(Object.entries(defaults).map(([key, value]) => {
+    const previous = saved?.[key];
+    if (value !== null && typeof value === "object") return [key, mergeDefaults(value, previous)];
+    return [key, typeof previous === typeof value && Number.isFinite(previous) ? previous : value];
+  }));
 }
 
-const useMechanicStore = create(
-  persist((set) => ({ mechanics: createMechanicDefaults(),
+function applyParameters(mechanics, category, parameters, wheel = null) {
+  const current = mechanics[category];
+  const defaults = DEFAULTS[category];
+  if (!current || !defaults) return mechanics;
+  const perWheel = WHEEL_IDS.every((id) => Object.hasOwn(defaults, id));
+  const target = perWheel ? defaults.FL : defaults;
+  const valid = Object.fromEntries(Object.entries(parameters).filter(([key, value]) => Object.hasOwn(target, key) && Number.isFinite(value)));
+  if (!Object.keys(valid).length) return mechanics;
 
-      setParameter: (category, parameter, value, wheel = null) =>
-        set((state) => {
-          const current = state.mechanics[category];
+  let updated;
+  if (perWheel && wheel === "all") {
+    updated = Object.fromEntries(WHEEL_IDS.map((id) => [id, { ...current[id], ...valid }]));
+  } else if (perWheel && WHEEL_IDS.includes(wheel)) {
+    updated = { ...current, [wheel]: { ...current[wheel], ...valid } };
+  } else if (!perWheel && wheel == null) {
+    updated = { ...current, ...valid };
+  } else return mechanics;
 
-          if (!current || !Number.isFinite(value)) return state;
+  return { ...mechanics, [category]: updated };
+}
 
-          let updated;
+const bump = (epochs, key) => ({ ...epochs, [key]: (epochs[key] ?? 0) + 1 });
 
-          if (wheel === "all") {
-            updated = Object.fromEntries(
-              WHEEL_IDS.map((id) => [
-                id, { ...current[id], [parameter]: value },
-              ])
-            );
-          } else if (wheel) {
-            if (!current[wheel]) return state;
+const useMechanicStore = create(persist((set) => ({
+  mechanics: createMechanicDefaults(),
+  resetEpochs: {},
 
-            updated = {
-              ...current,
-              [wheel]: { ...current[wheel], [parameter]: value },
-            };
-          } else {
-            updated = { ...current, [parameter]: value };
-          }
+  setParameter: (category, parameter, value, wheel = null) => set((state) => ({
+    mechanics: applyParameters(state.mechanics, category, { [parameter]: value }, wheel),
+  })),
 
-          return {
-            mechanics: { ...state.mechanics, [category]: updated },
-          };
-        }),
+  setParameters: (category, parameters, wheel = null) => set((state) => ({
+    mechanics: applyParameters(state.mechanics, category, parameters, wheel),
+  })),
 
-      resetCategory: (category) => set((state) => ({
-          mechanics: {
-            ...state.mechanics,
-            [category]: createMechanicDefaults()[category],
-          },
-        })),
+  resetWheel: (category, wheel) => set((state) => {
+    if (!WHEEL_IDS.includes(wheel) || !DEFAULTS[category]?.[wheel]) return state;
+    return {
+      mechanics: { ...state.mechanics, [category]: { ...state.mechanics[category], [wheel]: { ...DEFAULTS[category][wheel] } } },
+      resetEpochs: bump(state.resetEpochs, `${category}:${wheel}`),
+    };
+  }),
 
-      resetAll: () => set({ mechanics: createMechanicDefaults() }),
-    }),
-    {
-      name: "mechanic-lab-mechanics",
-      version: 2,
+  resetCategory: (category) => set((state) => {
+    if (!Object.hasOwn(DEFAULTS, category)) return state;
+    return {
+      mechanics: { ...state.mechanics, [category]: createMechanicDefaults()[category] },
+      resetEpochs: bump(state.resetEpochs, category),
+    };
+  }),
 
-      partialize: (state) => ({ mechanics: state.mechanics }),
-      migrate: (persisted) => persisted,
-
-      merge: (persisted, current) => ({
-        ...current,
-        mechanics: mergeDefaults(createMechanicDefaults(), persisted?.mechanics),
-      }),
-    }
-  )
-);
+  resetAll: () => set((state) => ({
+    mechanics: createMechanicDefaults(),
+    resetEpochs: bump(state.resetEpochs, "all"),
+  })),
+}), {
+  name: "mechanic-lab-mechanics",
+  version: 3,
+  partialize: (state) => ({ mechanics: state.mechanics }),
+  migrate: (persisted) => persisted,
+  merge: (persisted, current) => ({ ...current, mechanics: mergeDefaults(DEFAULTS, persisted?.mechanics) }),
+}));
 
 export default useMechanicStore;

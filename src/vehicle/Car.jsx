@@ -1,114 +1,93 @@
-// src/vehicle/Car.jsx
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RigidBody, CuboidCollider, useRapier, useBeforePhysicsStep, useAfterPhysicsStep } from "@react-three/rapier";
-import CarBody from "./CarBody";
-import Wheel from "./Wheel";
-import VehicleDebug from "./VehicleDebug";
-import { VehicleController } from "./VehicleController";
-import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig";
-import { DYNAMICS_CONFIG } from "./dynamicsConfig";
-import useInputStore from "../store/useInputStore";
-import useMechanicStore from "../store/useMechanicStore";
-import useTelemetryStore from "../store/useTelemetryStore";
+import CarBody from "./CarBody.jsx";
+import Wheel from "./Wheel.jsx";
+import VehicleDebug from "./VehicleDebug.jsx";
+import { VehicleController } from "./VehicleController.js";
+import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig.js";
+import { DYNAMICS_CONFIG } from "./dynamicsConfig.js";
+import { MechanicalRuntime } from "../mechanics/mechanicalRuntime.js";
+import useInputStore from "../store/useInputStore.js";
+import useMechanicStore from "../store/useMechanicStore.js";
+import useSettingsStore from "../store/useSettingsStore.js";
+import useTelemetryStore from "../store/useTelemetryStore.js";
 
 const { chassis, physics } = VEHICLE_CONFIG;
 
+function publish(controller, runtime) {
+  useTelemetryStore.getState().updateTelemetry({ ...controller.getTelemetry(), ...runtime.snapshot() });
+}
+
 export default function Car({ bodyRef }) {
   const controllerRef = useRef(null);
+  const runtimeRef = useRef(null);
   const telemetryTimer = useRef(0);
   const lastReset = useRef(useInputStore.getState().resetRequest);
   const { world, rapier } = useRapier();
 
   useEffect(() => {
     const body = bodyRef.current;
-
     if (!body) return;
-
     const controller = new VehicleController(world, rapier, body);
+    const runtime = new MechanicalRuntime(useMechanicStore.getState());
     controllerRef.current = controller;
-
-    controller.updateMechanicalSettings(useMechanicStore.getState().mechanics);
-    useTelemetryStore.getState().updateTelemetry(controller.getTelemetry());
-
+    runtimeRef.current = runtime;
+    telemetryTimer.current = 0;
+    lastReset.current = useInputStore.getState().resetRequest;
+    controller.updateMechanicalSettings(runtime.getEffectiveMechanics());
+    publish(controller, runtime);
     return () => {
       controllerRef.current = null;
+      runtimeRef.current = null;
       controller.dispose();
     };
   }, [world, rapier, bodyRef]);
 
   useFrame(() => {
     const controller = controllerRef.current;
-
-    if (!controller) return;
-
+    const runtime = runtimeRef.current;
+    if (!controller || !runtime) return;
     const input = useInputStore.getState();
-
+    let changed = runtime.sync(useMechanicStore.getState());
     if (input.resetRequest !== lastReset.current) {
       lastReset.current = input.resetRequest;
-
       controller.reset();
-      controller.updateMechanicalSettings(useMechanicStore.getState().mechanics);
-      useTelemetryStore.getState().updateTelemetry(controller.getTelemetry());
+      changed = true;
+    }
+    // Also update settings and reset position while physics is paused.
+    if (changed) {
+      controller.updateMechanicalSettings(runtime.getEffectiveMechanics());
+      publish(controller, runtime);
     }
   });
 
   useBeforePhysicsStep(() => {
     const controller = controllerRef.current;
-
-    if (!controller) return;
-
-    controller.update(useInputStore.getState(), useMechanicStore.getState().mechanics, physics.timeStep);
+    const runtime = runtimeRef.current;
+    if (!controller || !runtime) return;
+    const settings = useSettingsStore.getState();
+    if (settings.paused) return;
+    runtime.sync(useMechanicStore.getState());
+    runtime.step(physics.timeStep, settings.simulationSpeed);
+    controller.update(useInputStore.getState(), runtime.getEffectiveMechanics(), physics.timeStep);
   });
 
   useAfterPhysicsStep(() => {
     const controller = controllerRef.current;
-
-    if (!controller) return;
-
+    const runtime = runtimeRef.current;
+    if (!controller || !runtime) return;
     telemetryTimer.current += physics.timeStep;
-    if (telemetryTimer.current < DYNAMICS_CONFIG.telemetry.interval) return;
-
-    telemetryTimer.current -= DYNAMICS_CONFIG.telemetry.interval;
-
-    const mechanics = useMechanicStore.getState().mechanics;
-    const tyrePressures = Object.fromEntries(WHEEL_IDS.map((id) => [id, mechanics.tyres[id].initialPressure]));
-
-    useTelemetryStore.getState().updateTelemetry({
-      ...controller.getTelemetry(),
-      tyrePressures,
-    });
+    if (telemetryTimer.current + 1e-9 < DYNAMICS_CONFIG.telemetry.interval) return;
+    telemetryTimer.current = Math.max(0, telemetryTimer.current - DYNAMICS_CONFIG.telemetry.interval);
+    publish(controller, runtime);
   });
 
   return (
-    <RigidBody
-      ref={bodyRef}
-      type="dynamic"
-      colliders={false}
-      position={physics.spawnPosition}
-      linearDamping={physics.linearDamping}
-      angularDamping={physics.angularDamping}
-      additionalSolverIterations={2}
-      canSleep={false}
-      ccd
-    >
-      <CuboidCollider
-        args={[chassis.width / 2, 0.25, chassis.length / 2]}
-        density={0}
-        friction={0.35}
-        restitution={0}
-      />
-
+    <RigidBody ref={bodyRef} type="dynamic" colliders={false} position={physics.spawnPosition} linearDamping={physics.linearDamping} angularDamping={physics.angularDamping} additionalSolverIterations={2} canSleep={false} ccd>
+      <CuboidCollider args={[chassis.width / 2, 0.25, chassis.length / 2]} density={0} friction={0.35} restitution={0} />
       <CarBody />
-
-      {WHEEL_IDS.map((id, index) => (
-        <Wheel
-          key={id}
-          index={index}
-          controllerRef={controllerRef}
-        />
-      ))}
-
+      {WHEEL_IDS.map((id, index) => <Wheel key={id} index={index} controllerRef={controllerRef} />)}
       <VehicleDebug controllerRef={controllerRef} />
     </RigidBody>
   );
