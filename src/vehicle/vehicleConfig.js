@@ -1,5 +1,4 @@
 // src/vehicle/vehicleConfig.js
-
 export const VEHICLE_CONFIG = {
   name: "2.0L Petrol Sedan",
 
@@ -47,7 +46,7 @@ export const VEHICLE_CONFIG = {
     width: 0.205,
     mass: 20,
     pressure: 34,
-    friction: 1.0,
+    friction: 1,
   },
 
   suspension: {
@@ -87,6 +86,39 @@ export const VEHICLE_CONFIG = {
     operatingTemperature: 90,
     overheatingTemperature: 110,
   },
+
+  physics: {
+    timeStep: 1 / 120,
+
+    spawnPosition: [0, 0.72, 20],
+
+    maxForwardSpeed: 45,
+    maxReverseSpeed: 8,
+
+    maxDriveForce: 7200,
+    maxReverseForce: 3200,
+    maxBrakeForce: 12500,
+    maxHandbrakeForce: 9000,
+
+    rollingResistance: 0.015,
+    airDensity: 1.225,
+
+    suspensionStiffness: 30,
+    suspensionCompression: 4.4,
+    suspensionRelaxation: 4.8,
+    maxSuspensionForce: 12000,
+
+    frictionSlip: 1.8,
+    sideFrictionStiffness: 1.2,
+
+    steeringSpeed: 5,
+    highSpeedSteering: 0.3,
+
+    wheelMountHeight: -0.02,
+
+    linearDamping: 0.02,
+    angularDamping: 0.25,
+  },
 };
 
 export const WHEEL_IDS = ["FL", "FR", "RL", "RR"];
@@ -97,3 +129,13 @@ export const WHEEL_LABELS = {
   RL: "Rear left",
   RR: "Rear right",
 };
+
+const { trackWidth, wheelbase } = VEHICLE_CONFIG.chassis;
+const { wheelMountHeight } = VEHICLE_CONFIG.physics;
+
+export const WHEEL_POSITIONS = [
+  [-trackWidth / 2, wheelMountHeight, -wheelbase / 2],
+  [trackWidth / 2, wheelMountHeight, -wheelbase / 2],
+  [-trackWidth / 2, wheelMountHeight, wheelbase / 2],
+  [trackWidth / 2, wheelMountHeight, wheelbase / 2],
+];

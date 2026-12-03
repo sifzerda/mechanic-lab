@@ -1,12 +1,14 @@
 // src/components/Toolbar.jsx
-
 import { useState } from "react";
+
 import {
   CarFront, SlidersHorizontal, Pause, Play,
   Settings, Volume2, VolumeX, Box,
+  RotateCcw, Camera,
 } from "lucide-react";
 
 import useSettingsStore from "../store/useSettingsStore";
+import useInputStore from "../store/useInputStore";
 
 function ToolbarButton({ icon: Icon, title, active = false, onClick }) {
   return (
@@ -15,7 +17,9 @@ function ToolbarButton({ icon: Icon, title, active = false, onClick }) {
       aria-label={title}
       onClick={onClick}
       className={`rounded p-2 transition-colors ${
-        active ? "bg-yellow-500/10 text-yellow-400" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
+        active
+          ? "bg-yellow-500/10 text-yellow-400"
+          : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
       }`}
     >
       <Icon size={18} />
@@ -23,18 +27,17 @@ function ToolbarButton({ icon: Icon, title, active = false, onClick }) {
   );
 }
 
-function Toggle({ label, setting, disabled = false }) {
+function Toggle({ label, setting }) {
   const checked = useSettingsStore((state) => state[setting]);
   const toggle = useSettingsStore((state) => state.toggleSetting);
 
   return (
-    <label className={`flex items-center justify-between gap-4 text-sm ${disabled ? "opacity-40" : "text-zinc-300"}`}>
+    <label className="flex items-center justify-between gap-4 text-sm text-zinc-300">
       <span>{label}</span>
 
       <input
         type="checkbox"
         checked={checked}
-        disabled={disabled}
         onChange={() => toggle(setting)}
         className="accent-yellow-500"
       />
@@ -44,6 +47,8 @@ function Toggle({ label, setting, disabled = false }) {
 
 function SettingsPanel() {
   const mode = useSettingsStore((state) => state.transmissionMode);
+  const cameraMode = useSettingsStore((state) => state.cameraMode);
+
   const setSetting = useSettingsStore((state) => state.setSetting);
   const resetSettings = useSettingsStore((state) => state.resetSettings);
 
@@ -62,14 +67,31 @@ function SettingsPanel() {
           <option value="automatic">Automatic</option>
           <option value="manual">Manual</option>
         </select>
+
+        <p className="text-[10px] text-zinc-500">
+          Full transmission simulation will be added later.
+        </p>
+      </div>
+
+      <div className="space-y-2">
+        <label className="text-xs text-zinc-400">Camera</label>
+
+        <select
+          value={cameraMode}
+          onChange={(event) => setSetting("cameraMode", event.target.value)}
+          className="w-full rounded border border-zinc-700 bg-zinc-800 p-2 text-sm"
+        >
+          <option value="follow">Follow camera</option>
+          <option value="orbit">Orbit inspection</option>
+        </select>
       </div>
 
       <div className="space-y-3 border-t border-zinc-800 pt-3">
         <Toggle label="Show dashboard" setting="showDashboard" />
         <Toggle label="Show colliders" setting="showColliders" />
+        <Toggle label="Show suspension rays" setting="showSuspensionRays" />
+        <Toggle label="Show suspension forces" setting="showForceVectors" />
         <Toggle label="Secondary damage" setting="secondaryDamage" />
-        <Toggle label="Suspension rays (planned)" setting="showSuspensionRays" disabled />
-        <Toggle label="Force vectors (planned)" setting="showForceVectors" disabled />
       </div>
 
       <button
@@ -89,7 +111,12 @@ export default function Toolbar() {
   const showLab = useSettingsStore((state) => state.showMechanicLab);
   const debug = useSettingsStore((state) => state.showColliders);
   const audio = useSettingsStore((state) => state.audioEnabled);
+  const cameraMode = useSettingsStore((state) => state.cameraMode);
+
   const toggle = useSettingsStore((state) => state.toggleSetting);
+  const setSetting = useSettingsStore((state) => state.setSetting);
+
+  const requestReset = useInputStore((state) => state.requestReset);
 
   return (
     <header className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
@@ -115,8 +142,21 @@ export default function Toolbar() {
         />
 
         <ToolbarButton
+          icon={RotateCcw}
+          title="Reset vehicle position (R)"
+          onClick={requestReset}
+        />
+
+        <ToolbarButton
+          icon={Camera}
+          title="Switch camera (C)"
+          active={cameraMode === "orbit"}
+          onClick={() => setSetting("cameraMode", cameraMode === "follow" ? "orbit" : "follow")}
+        />
+
+        <ToolbarButton
           icon={paused ? Play : Pause}
-          title={paused ? "Resume physics" : "Pause physics"}
+          title={paused ? "Resume physics (P)" : "Pause physics (P)"}
           active={paused}
           onClick={() => toggle("paused")}
         />

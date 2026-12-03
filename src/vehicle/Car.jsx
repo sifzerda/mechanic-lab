@@ -1,96 +1,139 @@
 // src/vehicle/Car.jsx
+import { useEffect, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 
-import { RigidBody, CuboidCollider } from "@react-three/rapier";
-import { VEHICLE_CONFIG } from "./vehicleConfig";
+import {
+  RigidBody,
+  CuboidCollider,
+  useRapier,
+  useBeforePhysicsStep,
+  useAfterPhysicsStep,
+} from "@react-three/rapier";
 
-const BODY_COLOR = "#64748b";
+import CarBody from "./CarBody";
+import Wheel from "./Wheel";
+import VehicleDebug from "./VehicleDebug";
 
-function BodySection({ position, size, color = BODY_COLOR, metalness = 0.35, roughness = 0.35 }) {
+import { VehicleController } from "./VehicleController";
+import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig";
+
+import useInputStore from "../store/useInputStore";
+import useMechanicStore from "../store/useMechanicStore";
+import useTelemetryStore from "../store/useTelemetryStore";
+
+const { chassis, physics } = VEHICLE_CONFIG;
+
+export default function Car({ bodyRef }) {
+  const controllerRef = useRef(null);
+  const telemetryTimer = useRef(0);
+  const lastReset = useRef(useInputStore.getState().resetRequest);
+
+  const { world, rapier } = useRapier();
+
+  useEffect(() => {
+    const body = bodyRef.current;
+
+    if (!body) return;
+
+    const controller = new VehicleController(world, rapier, body);
+
+    controllerRef.current = controller;
+
+    useTelemetryStore.getState().updateTelemetry({
+      engineRunning: true,
+      rpm: VEHICLE_CONFIG.engine.idleRPM,
+    });
+
+    return () => {
+      controllerRef.current = null;
+      controller.dispose();
+    };
+  }, [world, rapier, bodyRef]);
+
+  useFrame(() => {
+    const controller = controllerRef.current;
+    const input = useInputStore.getState();
+
+    if (!controller) return;
+
+    if (input.resetRequest !== lastReset.current) {
+      lastReset.current = input.resetRequest;
+
+      controller.reset();
+
+      useTelemetryStore.getState().updateTelemetry(
+        controller.getTelemetry()
+      );
+    }
+  });
+
+  useBeforePhysicsStep(() => {
+    const controller = controllerRef.current;
+
+    if (!controller) return;
+
+    const input = useInputStore.getState();
+    const mechanics = useMechanicStore.getState().mechanics;
+
+    controller.update(input, mechanics, physics.timeStep);
+  });
+
+  useAfterPhysicsStep(() => {
+    const controller = controllerRef.current;
+
+    if (!controller) return;
+
+    telemetryTimer.current += physics.timeStep;
+
+    if (telemetryTimer.current < 0.1) return;
+
+    telemetryTimer.current -= 0.1;
+
+    const mechanics = useMechanicStore.getState().mechanics;
+
+    const tyrePressures = Object.fromEntries(
+      WHEEL_IDS.map((id) => [
+        id,
+        mechanics.tyres[id].initialPressure,
+      ])
+    );
+
+    useTelemetryStore.getState().updateTelemetry({
+      ...controller.getTelemetry(),
+      tyrePressures,
+    });
+  });
+
   return (
-    <mesh position={position} castShadow receiveShadow>
-      <boxGeometry args={size} />
-      <meshStandardMaterial
-        color={color}
-        metalness={metalness}
-        roughness={roughness}
-      />
-    </mesh>
-  );
-}
-
-function Wheel({ position }) {
-  const { radius, width } = VEHICLE_CONFIG.wheels;
-
-  return (
-    <group position={position} rotation={[0, 0, Math.PI / 2]}>
-      <mesh castShadow receiveShadow>
-        <cylinderGeometry args={[radius, radius, width, 32]} />
-        <meshStandardMaterial color="#171717" roughness={0.95} />
-      </mesh>
-
-      <mesh>
-        <cylinderGeometry args={[radius * 0.6, radius * 0.6, width + 0.01, 24]} />
-        <meshStandardMaterial color="#a1a1aa" metalness={0.8} roughness={0.3} />
-      </mesh>
-    </group>
-  );
-}
-
-export default function Car() {
-  const { width, length, trackWidth, wheelbase } = VEHICLE_CONFIG.chassis;
-
-  const wheelPositions = [
-    [-trackWidth / 2, -0.15, -wheelbase / 2],
-    [trackWidth / 2, -0.15, -wheelbase / 2],
-    [-trackWidth / 2, -0.15, wheelbase / 2],
-    [trackWidth / 2, -0.15, wheelbase / 2],
-  ];
-
-  return (
-    <RigidBody type="fixed" colliders={false} position={[0, 0.47, 0]}>
-      <CuboidCollider args={[width / 2, 0.25, length / 2]} />
-
-      <BodySection
-        position={[0, 0.05, 0]}
-        size={[width, 0.5, length]}
+    <RigidBody
+      ref={bodyRef}
+      type="dynamic"
+      colliders={false}
+      position={physics.spawnPosition}
+      linearDamping={physics.linearDamping}
+      angularDamping={physics.angularDamping}
+      canSleep={false}
+      ccd
+    >
+      <CuboidCollider
+        args={[chassis.width / 2, 0.25, chassis.length / 2]}
+        position={[0, 0, 0]}
+        mass={chassis.mass}
+        friction={0.35}
+        restitution={0}
       />
 
-      {/* Passenger cabin */}
-      <BodySection
-        position={[0, 0.57, 0.15]}
-        size={[1.58, 0.54, 2.3]}
-        color="#263442"
-        metalness={0.1}
-        roughness={0.18}
-      />
+      <CarBody />
 
-      {/* Roof */}
-      <BodySection
-        position={[0, 0.89, 0.15]}
-        size={[1.62, 0.12, 2.35]}
-      />
-
-      {/* Bonnet */}
-      <BodySection position={[0, 0.33, -1.55]} size={[1.76, 0.15, 1.35]} />
-
-      {/* Boot */}
-      <BodySection position={[0, 0.33, 1.7]} size={[1.76, 0.15, 1.05]} />
-
-      {/* Bumpers */}
-      <BodySection position={[0, -0.05, -2.32]} size={[1.78, 0.22, 0.15]} color="#27272a" />
-      <BodySection position={[0, -0.05, 2.32]} size={[1.78, 0.22, 0.15]} color="#27272a" />
-
-      {/* Front headlights */}
-      <BodySection position={[-0.65, 0.18, -2.31]} size={[0.4, 0.18, 0.08]} color="#fff4cf" />
-      <BodySection position={[0.65, 0.18, -2.31]} size={[0.4, 0.18, 0.08]} color="#fff4cf" />
-
-      {/* Rear lights */}
-      <BodySection position={[-0.65, 0.18, 2.31]} size={[0.4, 0.18, 0.08]} color="#b91c1c" />
-      <BodySection position={[0.65, 0.18, 2.31]} size={[0.4, 0.18, 0.08]} color="#b91c1c" />
-
-      {wheelPositions.map((position, index) => (
-        <Wheel key={index} position={position} />
+      {WHEEL_IDS.map((id, index) => (
+        <Wheel
+          key={id}
+          index={index}
+          controllerRef={controllerRef}
+        />
       ))}
+
+      <VehicleDebug controllerRef={controllerRef} />
     </RigidBody>
   );
 }
