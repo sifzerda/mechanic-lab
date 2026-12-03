@@ -13,7 +13,6 @@ const DEFAULTS = createMechanicDefaults();
 
 function CategoryPanel({ category }) {
   const [wheel, setWheel] = useState("all");
-
   const values = useMechanicStore((state) => state.mechanics[category.id]);
   const setParameter = useMechanicStore((state) => state.setParameter);
   const resetCategory = useMechanicStore((state) => state.resetCategory);

@@ -1,12 +1,13 @@
 // src/mechanics/mechanicDefaults.js
 
 import { WHEEL_IDS } from "../vehicle/vehicleConfig";
+import { CHASSIS_DEFAULTS } from "../vehicle/dynamicsConfig";
 
-const createWheelSettings = (settings) =>
-  Object.fromEntries(WHEEL_IDS.map((id) => [id, { ...settings }]));
+const createWheelSettings = (settings) => Object.fromEntries(WHEEL_IDS.map((id) => [id, { ...settings }]));
 
 export function createMechanicDefaults() {
   return {
+    chassis: { ...CHASSIS_DEFAULTS },
     engine: {
       torqueMultiplier: 1,
       compression: 1,

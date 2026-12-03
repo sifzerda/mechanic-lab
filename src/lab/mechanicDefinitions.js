@@ -5,6 +5,7 @@ import {
   CircleDot, Circle, Waves, Compass, Disc,
   Thermometer, Droplets, Fuel, Wind, Gauge,
 } from "lucide-react";
+import { CHASSIS_DEFINITION } from "./chassisDefinition";
 
 const parameter = (id, label, description, options = {}) => ({
   id,
@@ -27,6 +28,7 @@ const multiplier = (id, label, description) =>
   });
 
 export const MECHANIC_CATEGORIES = [
+  CHASSIS_DEFINITION,
   {
     id: "engine",
     label: "Engine",

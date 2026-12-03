@@ -1,22 +1,13 @@
 // src/vehicle/Car.jsx
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-
-import {
-  RigidBody,
-  CuboidCollider,
-  useRapier,
-  useBeforePhysicsStep,
-  useAfterPhysicsStep,
-} from "@react-three/rapier";
-
+import { RigidBody, CuboidCollider, useRapier, useBeforePhysicsStep, useAfterPhysicsStep } from "@react-three/rapier";
 import CarBody from "./CarBody";
 import Wheel from "./Wheel";
 import VehicleDebug from "./VehicleDebug";
-
 import { VehicleController } from "./VehicleController";
 import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig";
-
+import { DYNAMICS_CONFIG } from "./dynamicsConfig";
 import useInputStore from "../store/useInputStore";
 import useMechanicStore from "../store/useMechanicStore";
 import useTelemetryStore from "../store/useTelemetryStore";
@@ -27,7 +18,6 @@ export default function Car({ bodyRef }) {
   const controllerRef = useRef(null);
   const telemetryTimer = useRef(0);
   const lastReset = useRef(useInputStore.getState().resetRequest);
-
   const { world, rapier } = useRapier();
 
   useEffect(() => {
@@ -36,13 +26,10 @@ export default function Car({ bodyRef }) {
     if (!body) return;
 
     const controller = new VehicleController(world, rapier, body);
-
     controllerRef.current = controller;
 
-    useTelemetryStore.getState().updateTelemetry({
-      engineRunning: true,
-      rpm: VEHICLE_CONFIG.engine.idleRPM,
-    });
+    controller.updateMechanicalSettings(useMechanicStore.getState().mechanics);
+    useTelemetryStore.getState().updateTelemetry(controller.getTelemetry());
 
     return () => {
       controllerRef.current = null;
@@ -52,18 +39,17 @@ export default function Car({ bodyRef }) {
 
   useFrame(() => {
     const controller = controllerRef.current;
-    const input = useInputStore.getState();
 
     if (!controller) return;
+
+    const input = useInputStore.getState();
 
     if (input.resetRequest !== lastReset.current) {
       lastReset.current = input.resetRequest;
 
       controller.reset();
-
-      useTelemetryStore.getState().updateTelemetry(
-        controller.getTelemetry()
-      );
+      controller.updateMechanicalSettings(useMechanicStore.getState().mechanics);
+      useTelemetryStore.getState().updateTelemetry(controller.getTelemetry());
     }
   });
 
@@ -72,10 +58,7 @@ export default function Car({ bodyRef }) {
 
     if (!controller) return;
 
-    const input = useInputStore.getState();
-    const mechanics = useMechanicStore.getState().mechanics;
-
-    controller.update(input, mechanics, physics.timeStep);
+    controller.update(useInputStore.getState(), useMechanicStore.getState().mechanics, physics.timeStep);
   });
 
   useAfterPhysicsStep(() => {
@@ -84,19 +67,12 @@ export default function Car({ bodyRef }) {
     if (!controller) return;
 
     telemetryTimer.current += physics.timeStep;
+    if (telemetryTimer.current < DYNAMICS_CONFIG.telemetry.interval) return;
 
-    if (telemetryTimer.current < 0.1) return;
-
-    telemetryTimer.current -= 0.1;
+    telemetryTimer.current -= DYNAMICS_CONFIG.telemetry.interval;
 
     const mechanics = useMechanicStore.getState().mechanics;
-
-    const tyrePressures = Object.fromEntries(
-      WHEEL_IDS.map((id) => [
-        id,
-        mechanics.tyres[id].initialPressure,
-      ])
-    );
+    const tyrePressures = Object.fromEntries(WHEEL_IDS.map((id) => [id, mechanics.tyres[id].initialPressure]));
 
     useTelemetryStore.getState().updateTelemetry({
       ...controller.getTelemetry(),
@@ -112,13 +88,13 @@ export default function Car({ bodyRef }) {
       position={physics.spawnPosition}
       linearDamping={physics.linearDamping}
       angularDamping={physics.angularDamping}
+      additionalSolverIterations={2}
       canSleep={false}
       ccd
     >
       <CuboidCollider
         args={[chassis.width / 2, 0.25, chassis.length / 2]}
-        position={[0, 0, 0]}
-        mass={chassis.mass}
+        density={0}
         friction={0.35}
         restitution={0}
       />

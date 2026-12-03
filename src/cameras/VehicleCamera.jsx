@@ -1,14 +1,11 @@
 // src/cameras/VehicleCamera.jsx
 
-import { useEffect, useRef, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { Vector3, Quaternion, MathUtils } from "three";
+import { Vector3, Quaternion } from "three";
 
 import useSettingsStore from "../store/useSettingsStore";
-
-const FOLLOW_OFFSET = new Vector3(0, 3.8, 8.5);
-const LOOK_OFFSET = new Vector3(0, 0.7, -2);
 
 export default function VehicleCamera({ bodyRef }) {
   const mode = useSettingsStore((state) => state.cameraMode);
@@ -25,7 +22,6 @@ export default function VehicleCamera({ bodyRef }) {
     desiredPosition: new Vector3(),
     desiredTarget: new Vector3(),
     currentTarget: new Vector3(),
-    offset: new Vector3(),
     orbitTarget: new Vector3(),
     orbitDelta: new Vector3(),
   }), []);
@@ -45,10 +41,7 @@ export default function VehicleCamera({ bodyRef }) {
     vectors.position.set(position.x, position.y, position.z);
 
     vectors.rotation.set(
-      rotation.x,
-      rotation.y,
-      rotation.z,
-      rotation.w
+      rotation.x, rotation.y, rotation.z, rotation.w
     );
 
     if (mode === "orbit") {
@@ -59,19 +52,36 @@ export default function VehicleCamera({ bodyRef }) {
       vectors.orbitTarget.copy(vectors.position);
       vectors.orbitTarget.y += 0.5;
 
-      vectors.orbitDelta
-        .copy(vectors.orbitTarget)
-        .sub(controls.target);
+      if (!initialised.current) {
+        controls.target.copy(vectors.orbitTarget);
 
-      camera.position.add(vectors.orbitDelta);
-      controls.target.copy(vectors.orbitTarget);
+        if (camera.position.distanceTo(controls.target) > 30) {
+          camera.position.copy(controls.target);
+          camera.position.add(new Vector3(7, 3, 8));
+        }
+
+        initialised.current = true;
+      } else {
+        vectors.orbitDelta
+          .copy(vectors.orbitTarget)
+          .sub(controls.target);
+
+        camera.position.add(vectors.orbitDelta);
+        controls.target.copy(vectors.orbitTarget);
+      }
 
       controls.update();
 
       return;
     }
 
-    // Keep the camera level even when the car pitches or rolls.
+    const {
+      cameraDistance,
+      cameraHeight,
+      cameraSmoothing,
+      cameraLookAhead,
+    } = useSettingsStore.getState();
+
     vectors.forward
       .set(0, 0, -1)
       .applyQuaternion(vectors.rotation);
@@ -84,17 +94,19 @@ export default function VehicleCamera({ bodyRef }) {
 
     vectors.desiredPosition
       .copy(vectors.position)
-      .addScaledVector(vectors.forward, -FOLLOW_OFFSET.z);
+      .addScaledVector(vectors.forward, -cameraDistance);
 
-    vectors.desiredPosition.y += FOLLOW_OFFSET.y;
+    vectors.desiredPosition.y += cameraHeight;
 
     vectors.desiredTarget
       .copy(vectors.position)
-      .addScaledVector(vectors.forward, -LOOK_OFFSET.z);
+      .addScaledVector(vectors.forward, cameraLookAhead);
 
-    vectors.desiredTarget.y += LOOK_OFFSET.y;
+    vectors.desiredTarget.y += 0.7;
 
-    const distance = camera.position.distanceTo(vectors.desiredPosition);
+    const distance = camera.position.distanceTo(
+      vectors.desiredPosition
+    );
 
     if (!initialised.current || distance > 30) {
       camera.position.copy(vectors.desiredPosition);
@@ -102,16 +114,16 @@ export default function VehicleCamera({ bodyRef }) {
 
       initialised.current = true;
     } else {
-      const alpha = 1 - Math.exp(-5 * delta);
+      const dt = Math.min(delta, 0.1);
 
-      camera.position.lerp(vectors.desiredPosition, alpha);
+      const positionAlpha = 1 - Math.exp(-cameraSmoothing * dt);
+      const targetAlpha = 1 - Math.exp(-cameraSmoothing * 1.5 * dt);
 
-      vectors.currentTarget.lerp(
-        vectors.desiredTarget,
-        1 - Math.exp(-8 * delta)
-      );
+      camera.position.lerp(vectors.desiredPosition, positionAlpha);
+      vectors.currentTarget.lerp(vectors.desiredTarget, targetAlpha);
     }
 
+    camera.up.set(0, 1, 0);
     camera.lookAt(vectors.currentTarget);
   });
 
@@ -123,8 +135,9 @@ export default function VehicleCamera({ bodyRef }) {
       makeDefault
       minDistance={3}
       maxDistance={30}
-      maxPolarAngle={Math.PI / 2 - 0.05}
+      maxPolarAngle={Math.PI / 2 - 0.03}
       enableDamping
+      dampingFactor={0.1}
       enablePan={false}
     />
   );

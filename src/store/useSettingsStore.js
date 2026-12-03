@@ -2,19 +2,31 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { DYNAMICS_CONFIG } from "../vehicle/dynamicsConfig";
 
 const defaults = {
   transmissionMode: "automatic",
+
   cameraMode: "follow",
+  cameraDistance: DYNAMICS_CONFIG.camera.distance,
+  cameraHeight: DYNAMICS_CONFIG.camera.height,
+  cameraSmoothing: DYNAMICS_CONFIG.camera.smoothing,
+  cameraLookAhead: DYNAMICS_CONFIG.camera.lookAhead,
+
   secondaryDamage: false,
+
   audioEnabled: true,
   audioVolume: 0.5,
+
   simulationSpeed: 1,
+
   showColliders: false,
   showSuspensionRays: false,
   showForceVectors: false,
+
   showDashboard: true,
   showMechanicLab: true,
+  showWheelTelemetry: false,
 };
 
 const useSettingsStore = create(
@@ -29,11 +41,16 @@ const useSettingsStore = create(
       toggleSetting: (name) =>
         set((state) => ({ [name]: !state[name] })),
 
-      resetSettings: () => set({ ...defaults, paused: false }),
+      resetSettings: () => set({
+        ...defaults,
+        paused: false,
+      }),
     }),
     {
       name: "mechanic-lab-settings",
-      version: 1,
+      version: 2,
+
+      migrate: (persisted) => persisted,
 
       partialize: (state) =>
         Object.fromEntries(
