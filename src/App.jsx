@@ -4,9 +4,7 @@ import { Keyboard, Mouse, Camera } from "lucide-react";
 import Toolbar from "./components/Toolbar";
 import Sandbox from "./components/Sandbox";
 import Dashboard from "./components/Dashboard";
-
 import MechanicLab from "./lab/MechanicLab";
-
 import useSettingsStore from "./store/useSettingsStore";
 import useKeyboardControls from "./hooks/useKeyboardControls";
 
