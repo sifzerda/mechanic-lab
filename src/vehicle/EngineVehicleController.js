@@ -1,3 +1,4 @@
+import { createLubricationState, stepLubrication } from "../mechanics/lubricationSimulation.js";
 import { createCoolingState, stepCooling, thermalTorqueFactor } from "../mechanics/coolingSimulation.js";
 import { createBrakeState, hydraulicPressure, stepBrake } from "../mechanics/brakeSimulation.js";
 import { createSteeringState, stepSteering } from "../mechanics/steeringSimulation.js";
@@ -22,6 +23,7 @@ export class EngineVehicleController extends VehicleController {
     super(world, rapier, body);
     this.engineState = createEngineState(engine);
     this.coolingState = createCoolingState();
+    this.lubricationState = createLubricationState();
     this.gearState = createTransmissionState();
     this.driveForce = 0;
     this.engineBrakeForce = 0;
@@ -80,6 +82,7 @@ export class EngineVehicleController extends VehicleController {
       if (["all", "brakes", `brakes:${id}`].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.brakeStates[i] = createBrakeState();
     });
     if (this.engineResetEpochs && ["cooling", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.coolingState = createCoolingState();
+    if (this.engineResetEpochs && ["lubrication", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.lubricationState = createLubricationState();
     this.ignitionSettings = storeState.mechanics.ignition;
     this.engineResetEpochs = epochs;
   }
@@ -167,8 +170,8 @@ export class EngineVehicleController extends VehicleController {
     const safeToStart = mode === "manual" ? (this.gearState.gear === 0 || input.clutch) : Math.abs(this.signedSpeed) < 0.5;
     const charge = this.runtime.state.levels.batteryCharge;
     const power = stepElectrical(electrical, mechanics.battery, charge, {
-      running: this.engineState.running, rpm: omegaToRPM(this.engineState.omega), startHeld: input.startHeld, safeToStart,
-      canFire: this.coolingState.temperature < 195 && this.fuelAvailable && (1-this.coolingState.damage) * thermalTorqueFactor(this.coolingState.temperature) * engineHealth(mechanics.engine) * mechanics.engine.torqueMultiplier * ignitionHealth(mechanics.ignition) >= 0.22,
+      running: this.engineState.running, rpm: omegaToRPM(this.engineState.omega), startHeld: input.startHeld && !this.lubricationState.seized, safeToStart,
+      canFire: !this.lubricationState.seized && this.coolingState.temperature < 195 && this.fuelAvailable && (1-Math.max(this.coolingState.damage,this.lubricationState.damage)) * thermalTorqueFactor(this.coolingState.temperature) * engineHealth(mechanics.engine) * mechanics.engine.torqueMultiplier * ignitionHealth(mechanics.ignition) >= 0.22,
     }, dt, preferences.simulationSpeed, VEHICLE_CONFIG.battery.capacityAh);
     this.runtime.state.levels.batteryCharge = power.charge;
     this.electricalSupply = power.electricalSupply;
@@ -200,14 +203,20 @@ export class EngineVehicleController extends VehicleController {
     this.ignitionSettings = mechanics.ignition;
     const ignitionFactor = stepIgnition(this.ignitionState, mechanics.ignition, engineRPM, this.engineState.running && this.electricalSupply && this.fuelAvailable && !this.engineState.limiter, dt);
     const thermal = stepCooling(this.coolingState, mechanics.cooling, { coolant: this.runtime.state.levels.coolant, rpm: engineRPM, speed, running: this.engineState.running, combustionTorque: this.engineState.combustionTorque, electricalSupply: this.electricalSupply }, dt, preferences.simulationSpeed, preferences.secondaryDamage);
-    if (thermal.shutdown) this.engineState.running = false;
-    const hotEngine = { ...mechanics.engine, damage: Math.max(mechanics.engine.damage, thermal.damage), torqueMultiplier: mechanics.engine.torqueMultiplier * thermal.torqueFactor };
+    const lubrication = stepLubrication(this.lubricationState, mechanics.lubrication, { oil:this.runtime.state.levels.oil, rpm:engineRPM, rotating:this.engineState.omega>0, running:this.engineState.running, engineTemperature:thermal.temperature }, dt, preferences.simulationSpeed, preferences.secondaryDamage);
+    if (thermal.shutdown || lubrication.seized) this.engineState.running = false;
+    const hotEngine = { ...mechanics.engine, damage: Math.max(mechanics.engine.damage, thermal.damage, lubrication.damage), torqueMultiplier: mechanics.engine.torqueMultiplier * thermal.torqueFactor };
     stepEngine(this.engineState, engine, hotEngine, {
-      ignitionFactor,
+      ignitionFactor, extraFrictionTorque: lubrication.frictionTorque,
       throttle: throttleMatches || gear === 0 ? Math.abs(demand) : 0,
       shaftOmega, engagement: electrical.cranking ? 0 : engagement, fuelAvailable: this.fuelAvailable, externalIgnition: true, electricalSupply: this.electricalSupply,
     }, dt);
-    if (electrical.cranking && !this.engineState.running) this.engineState.omega = rpmToOmega(electrical.crankRPM);
+    if (lubrication.seized) {
+      this.engineState.running = false;
+      this.engineState.omega = 0;
+      this.engineState.clutchTorque = 0;
+      this.engineState.stalledReason = "Engine seized: oil starvation";
+    } else if (electrical.cranking && !this.engineState.running) this.engineState.omega = rpmToOmega(electrical.crankRPM);
     const torque = this.engineState.clutchTorque;
     const driveAllowed = connected && throttleMatches && this.brake < 0.05 && !(gear < 0 && speed >= VEHICLE_CONFIG.physics.maxReverseSpeed);
     const axleTorque = driveAllowed ? Math.max(0, torque) * ratio * efficiency : 0;
@@ -268,7 +277,7 @@ export class EngineVehicleController extends VehicleController {
   getTelemetry() {
     const base = super.getTelemetry();
     const engineValues = engineTelemetry(this.engineState);
-    return { ...base, ...engineValues, engineTemperature: this.coolingState.temperature, coolingData: this.coolingState.data, brakeData: this.brakeStates.map(s=>s.data ? {...s.data} : null), hydraulicData: this.hydraulicData, steeringData: this.steeringState.data ? {...this.steeringState.data} : null, suspensionData: this.suspensionStates.map(s=>s.data ? {...s.data} : null), axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.coolingState.temperature >= 110 ? [{id:"engine-hot",label:this.coolingState.temperature >= 195 ? "Engine thermal shutdown" : "Engine overheating"}] : []), ...this.brakeStates.flatMap((s,i)=>s.data?.temperature > 350 ? [{id:`brake-hot-${i}`,label:`${WHEEL_IDS[i]} brake overheating`}] : s.data?.pad < .15 ? [{id:`brake-pad-${i}`,label:`${WHEEL_IDS[i]} brake pads worn`}] : []), ...(this.hydraulicData?.fluid < .2 ? [{id:"hydraulic-low",label:"Brake hydraulic fluid critically low"}] : []), ...(this.steeringState.data?.health < .3 ? [{id:"steering-rack",label:"Severe steering rack wear"}] : []), ...this.suspensionStates.flatMap((s,i)=>s.data?.temperature > 110 ? [{id:`damper-hot-${i}`,label:`${WHEEL_IDS[i]} damper overheating`}] : []), ...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
+    return { ...base, ...engineValues, engineTemperature: this.coolingState.temperature, coolingData: this.coolingState.data, lubricationData: this.lubricationState.data, oilPressure: this.lubricationState.pressure, brakeData: this.brakeStates.map(s=>s.data ? {...s.data} : null), hydraulicData: this.hydraulicData, steeringData: this.steeringState.data ? {...this.steeringState.data} : null, suspensionData: this.suspensionStates.map(s=>s.data ? {...s.data} : null), axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.lubricationState.seized ? [{id:"oil-seizure",label:"Engine seized: reset lubrication to restore"}] : this.lubricationState.data?.lowPressure ? [{id:"oil-pressure",label:"Low engine oil pressure"}] : []), ...(this.lubricationState.data?.overheated ? [{id:"oil-hot",label:"Engine oil overheating"}] : []), ...(this.coolingState.temperature >= 110 ? [{id:"engine-hot",label:this.coolingState.temperature >= 195 ? "Engine thermal shutdown" : "Engine overheating"}] : []), ...this.brakeStates.flatMap((s,i)=>s.data?.temperature > 350 ? [{id:`brake-hot-${i}`,label:`${WHEEL_IDS[i]} brake overheating`}] : s.data?.pad < .15 ? [{id:`brake-pad-${i}`,label:`${WHEEL_IDS[i]} brake pads worn`}] : []), ...(this.hydraulicData?.fluid < .2 ? [{id:"hydraulic-low",label:"Brake hydraulic fluid critically low"}] : []), ...(this.steeringState.data?.health < .3 ? [{id:"steering-rack",label:"Severe steering rack wear"}] : []), ...this.suspensionStates.flatMap((s,i)=>s.data?.temperature > 110 ? [{id:`damper-hot-${i}`,label:`${WHEEL_IDS[i]} damper overheating`}] : []), ...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
   }
   reset() {
     super.reset();

@@ -60,7 +60,7 @@ function tick(s, spec, settings, input, dt) {
   else if (rpm <= spec.redlineRPM - ENGINE_TUNING.limiterHysteresis) s.limiter = false;
   const baseline = normalFriction(rpm);
   const pumping = (1 - s.throttle) * (5 + rpm * 0.005);
-  const friction = (baseline + pumping) * clamp(settings.frictionMultiplier, 0, 2) + clamp(settings.damage, 0, 1) * (8 + rpm * 0.002);
+  const friction = clamp(input.extraFrictionTorque ?? 0, 0, 200) + (baseline + pumping) * clamp(settings.frictionMultiplier, 0, 2) + clamp(settings.damage, 0, 1) * (8 + rpm * 0.002);
   const available = (torqueAtRPM(rpm) * spec.maxTorque / 190 + baseline) * capacity;
   // Feed-forward idle torque compensates healthy friction; feedback recovers from load.
   const idleRequest = clamp(normalFriction(spec.idleRPM) + 5 + spec.idleRPM * 0.005 + (spec.idleRPM - rpm) * ENGINE_TUNING.idleGain, 0, ENGINE_TUNING.idleTorqueLimit) * capacity;
