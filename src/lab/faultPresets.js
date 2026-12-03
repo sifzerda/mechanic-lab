@@ -3,10 +3,10 @@ const preset = (label, values, description, status = "approximate") => ({ label,
 
 export const FAULT_PRESETS = {
   chassis: [preset("Heavy load", { massMultiplier: 1.5 }, "More mass and inertia; slower response."), preset("High centre of mass", { centerOfMassHeight: 0.4 }, "Increased pitch and roll.")],
-  engine: [preset("Low compression", { compression: 0.35 }, "Reduced drive force."), preset("Severe engine damage", { damage: 0.8 }, "Reduced drive force.")],
-  battery: [preset("Flat battery", { initialCharge: 0 }, "Set the starting charge to zero. Starter failure is not simulated yet.", "runtime"), preset("Parasitic drain", { parasiticDrain: 1 }, "Progressively drains the battery.", "runtime"), preset("Failed alternator", { alternatorEfficiency: 0 }, "Charging behaviour will be implemented with the electrical system.", "planned")],
+  engine: [preset("Low compression", { compression: 0.35 }, "Reduced combustion torque and weaker acceleration."), preset("Severe engine damage", { damage: 0.8 }, "Reduced combustion torque and increased friction; may stall."), preset("Excessive internal friction", { frictionMultiplier: 2 }, "Increased crankshaft resistance and engine braking."), preset("Complete compression loss", { compression: 0 }, "Combustion fails and the engine stops.")],
+  battery: [preset("Weak battery", { condition: 0.35 }, "Higher internal resistance reduces cranking voltage."), preset("Failed starter", { starterEfficiency: 0 }, "Starter cannot crank the engine."), preset("Flat battery", { initialCharge: 0 }, "Prevents cranking when the engine is off."), preset("Parasitic drain", { parasiticDrain: 1 }, "Progressively drains the battery."), preset("Failed alternator", { alternatorEfficiency: 0 }, "Removes charging current; electrical loads drain the battery.")],
   ignition: [preset("Cylinder 1 misfire", { cylinder1: 0 }, "Disable ignition on cylinder one. Combustion simulation is pending.", "planned"), preset("Worn spark plugs", { cylinder1: 0.5, cylinder2: 0.5, cylinder3: 0.5, cylinder4: 0.5 }, "Reduce ignition reliability on all cylinders.", "planned")],
-  transmission: [preset("Slipping clutch", { clutchEfficiency: 0.25 }, "Reduced drive force; actual clutch slip and RPM coupling are pending."), preset("Fluid leak", { fluidLeak: 0.8 }, "Progressively loses transmission fluid.", "runtime")],
+  transmission: [preset("Slipping clutch", { clutchEfficiency: 0.25 }, "Reduced clutch torque capacity and increased RPM slip."), preset("Fluid leak", { fluidLeak: 0.8 }, "Progressively loses fluid and reduces torque efficiency.", "approximate")],
   drivetrain: [preset("Failed driveshaft", { driveshaftCondition: 0 }, "Removes powered acceleration."), preset("Worn differential", { differentialEfficiency: 0.4 }, "Reduces torque transfer.")],
   tyres: [preset("Flat tyre", { initialPressure: 0 }, "Immediate loss of pressure, reduced grip and increased drag."), preset("Slow puncture", { puncture: 0.15 }, "Progressive pressure loss."), preset("Rapid puncture", { puncture: 1 }, "Rapid progressive pressure loss."), preset("Worn tread", { tread: 0.1 }, "Reduces grip in the current simplified tyre model.")],
   axles: [preset("Worn bearing", { bearingCondition: 0.1 }, "Increases rolling resistance."), preset("Damaged axle", { axleDamage: 0.8 }, "Reduces drive force on a powered wheel.")],
@@ -16,7 +16,7 @@ export const FAULT_PRESETS = {
   hydraulics: [preset("Brake fluid leak", { brakeFluidLeak: 1 }, "Progressive fluid loss reduces service braking."), preset("Low hydraulic pressure", { brakePressure: 0.15 }, "Reduces service braking.")],
   cooling: [preset("Coolant leak", { coolantLeak: 0.8 }, "Progressive coolant loss; thermal consequences are pending.", "runtime"), preset("Failed water pump", { pumpEfficiency: 0 }, "Coolant circulation simulation is pending.", "planned")],
   lubrication: [preset("Oil leak", { oilLeak: 0.8 }, "Progressive oil loss; oil pressure and wear are pending.", "runtime"), preset("Failed oil pump", { pumpEfficiency: 0 }, "Oil pressure simulation is pending.", "planned")],
-  fuel: [preset("Empty tank", { initialFuel: 0 }, "Set fuel to zero; engine stalling is pending.", "runtime"), preset("Fuel leak", { fuelLeak: 0.8 }, "Progressive fuel loss.", "runtime"), preset("Weak fuel pump", { pumpEfficiency: 0.2 }, "Fuel delivery simulation is pending.", "planned")],
+  fuel: [preset("Empty tank", { initialFuel: 0 }, "Empty tank stops combustion; fuel consumption is pending.", "approximate"), preset("Fuel leak", { fuelLeak: 0.8 }, "Progressive fuel loss; engine stops when the tank empties.", "approximate"), preset("Weak fuel pump", { pumpEfficiency: 0.2 }, "Fuel delivery simulation is pending.", "planned")],
   intake: [preset("Clogged air filter", { airRestriction: 0.8 }, "Airflow and power effects are pending.", "planned"), preset("Vacuum leak", { vacuumLeak: 0.6 }, "Mixture and idle effects are pending.", "planned"), preset("Exhaust leak", { exhaustLeak: 0.8 }, "Exhaust sound and visual effects are pending.", "planned")],
 };
 
@@ -48,9 +48,10 @@ const FAULT_RULES = {
 
 // Runtime status of each parameter at Stage 5; this is not a diagnostic model.
 const LIVE = {
+  battery: ["initialCharge", "condition", "starterEfficiency", "alternatorEfficiency", "parasiticDrain"],
   chassis: ["massMultiplier", "frontWeightBias", "centerOfMassHeight", "ackermann", "frontAntiRoll", "rearAntiRoll"],
-  engine: ["torqueMultiplier", "compression", "frictionMultiplier", "damage"],
-  transmission: ["clutchEfficiency", "efficiency"], drivetrain: ["differentialEfficiency", "driveshaftCondition"],
+  engine: ["torqueMultiplier", "compression", "frictionMultiplier", "damage"], fuel: ["initialFuel", "fuelLeak"],
+  transmission: ["clutchEfficiency", "efficiency", "shiftDelay", "fluidLeak"], drivetrain: ["differentialEfficiency", "driveshaftCondition"],
   tyres: ["initialPressure", "tread", "gripMultiplier", "puncture"], axles: ["bearingCondition", "axleDamage"],
   suspension: ["stiffnessMultiplier", "dampingMultiplier", "travelMultiplier", "springDamage"],
   steering: ["assistance", "maxAngle"], brakes: ["efficiency", "padCondition", "caliperSeizure"],

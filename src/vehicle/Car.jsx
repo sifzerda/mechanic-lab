@@ -4,7 +4,7 @@ import { RigidBody, CuboidCollider, useRapier, useBeforePhysicsStep, useAfterPhy
 import CarBody from "./CarBody.jsx";
 import Wheel from "./Wheel.jsx";
 import VehicleDebug from "./VehicleDebug.jsx";
-import { VehicleController } from "./VehicleController.js";
+import { EngineVehicleController } from "./EngineVehicleController.js";
 import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig.js";
 import { DYNAMICS_CONFIG } from "./dynamicsConfig.js";
 import { MechanicalRuntime } from "../mechanics/mechanicalRuntime.js";
@@ -16,7 +16,9 @@ import useTelemetryStore from "../store/useTelemetryStore.js";
 const { chassis, physics } = VEHICLE_CONFIG;
 
 function publish(controller, runtime) {
-  useTelemetryStore.getState().updateTelemetry({ ...controller.getTelemetry(), ...runtime.snapshot() });
+  const motion = controller.getTelemetry();
+  const conditions = runtime.snapshot();
+  useTelemetryStore.getState().updateTelemetry({ ...conditions, ...motion, warnings: [...conditions.warnings, ...motion.warnings] });
 }
 
 export default function Car({ bodyRef }) {
@@ -29,12 +31,13 @@ export default function Car({ bodyRef }) {
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
-    const controller = new VehicleController(world, rapier, body);
+    const controller = new EngineVehicleController(world, rapier, body);
     const runtime = new MechanicalRuntime(useMechanicStore.getState());
     controllerRef.current = controller;
     runtimeRef.current = runtime;
     telemetryTimer.current = 0;
     lastReset.current = useInputStore.getState().resetRequest;
+    controller.syncRuntime(runtime, useMechanicStore.getState());
     controller.updateMechanicalSettings(runtime.getEffectiveMechanics());
     publish(controller, runtime);
     return () => {
@@ -57,6 +60,7 @@ export default function Car({ bodyRef }) {
     }
     // Also update settings and reset position while physics is paused.
     if (changed) {
+      controller.syncRuntime(runtime, useMechanicStore.getState());
       controller.updateMechanicalSettings(runtime.getEffectiveMechanics());
       publish(controller, runtime);
     }
@@ -70,6 +74,7 @@ export default function Car({ bodyRef }) {
     if (settings.paused) return;
     runtime.sync(useMechanicStore.getState());
     runtime.step(physics.timeStep, settings.simulationSpeed);
+    controller.syncRuntime(runtime, useMechanicStore.getState());
     controller.update(useInputStore.getState(), runtime.getEffectiveMechanics(), physics.timeStep);
   });
 

@@ -148,8 +148,8 @@ describe("Fault presets and indicators", () => {
   });
   it("distinguishes runtime-only and pending settings", () => {
     expect(getParameterStatus("tyres", "puncture")).toBe("live");
-    expect(getParameterStatus("battery", "initialCharge")).toBe("runtime");
-    expect(getParameterStatus("battery", "starterEfficiency")).toBe("planned");
+    expect(getParameterStatus("cooling", "initialCoolant")).toBe("runtime");
+    expect(getParameterStatus("battery", "starterEfficiency")).toBe("live");
   });
   it("applies presets atomically to a single wheel without modifying other settings", () => {
     useMechanicStore.getState().resetAll();
@@ -168,5 +168,15 @@ describe("Fault presets and indicators", () => {
     expect(mechanics.tyres.FL.puncture).toBe(1);
     expect(mechanics.tyres.FR.puncture).toBe(0);
     expect(resetEpochs["tyres:FR"]).toBeGreaterThan(0);
+  });
+});
+
+describe("Electrical runtime ownership", () => {
+  it("does not apply legacy parasitic drain when electrical simulation owns battery charge", () => {
+    const { runtime } = setup(m => { m.battery.parasiticDrain = 1; m.fuel.fuelLeak = 1; });
+    runtime.electricalManaged = true;
+    tick(runtime, 10);
+    expect(runtime.state.levels.batteryCharge).toBe(1);
+    expect(runtime.state.levels.fuel).toBeLessThan(1);
   });
 });

@@ -32,12 +32,13 @@ export function createRuntimeState(mechanics) {
   };
 }
 
-export function advanceRuntime(state, mechanics, dt) {
+export function advanceRuntime(state, mechanics, dt, electricalManaged = false) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
   state.elapsed += dt;
   let changed = false;
 
   for (const [key, [category, , fault]] of Object.entries(LEVELS)) {
+    if (electricalManaged && key === "batteryCharge") continue;
     const severity = clamp(mechanics[category][fault], 0, 1);
     if (!severity || state.levels[key] <= 0) continue;
     state.levels[key] = Math.max(0, state.levels[key] - LOSS_RATES[key] * severity * dt);
@@ -119,7 +120,7 @@ export class MechanicalRuntime {
     if (this.pendingTime <= 0) return;
     const previousBrake = this.state.levels.brakeFluid;
     const previousPressures = { ...this.state.tyrePressures };
-    advanceRuntime(this.state, this.mechanics, this.pendingTime);
+    advanceRuntime(this.state, this.mechanics, this.pendingTime, this.electricalManaged);
     this.pendingTime = 0;
     this.pendingRealTime = 0;
     if (previousBrake !== this.state.levels.brakeFluid || WHEEL_IDS.some((id) => previousPressures[id] !== this.state.tyrePressures[id])) {

@@ -1,0 +1,8 @@
+import useTelemetryStore from "../store/useTelemetryStore.js";
+const gearName = gear => gear === 0 ? "N" : gear === -1 ? "R" : gear;
+export default function TransmissionReadout() {
+  const data = useTelemetryStore(state => state.transmissionData);
+  if (!data) return null;
+  const rows = [["Selected gear", gearName(data.gear)], ["Overall ratio", data.ratio.toFixed(2)], ["Clutch engagement", `${Math.round(data.engagement * 100)}%`], ["Clutch slip", `${Math.round(data.slipRPM)} RPM`], ["Input shaft speed", `${Math.round(data.shaftRPM)} RPM`], ["Torque efficiency", `${Math.round(data.efficiency * 100)}%`], ["Fluid remaining", `${Math.round(data.fluid * 100)}%`]];
+  return <div className="space-y-2 rounded border border-zinc-700 bg-zinc-900 p-3"><h3 className="text-xs font-semibold text-sky-300">Live transmission · {data.mode}</h3>{data.shifting && <p className="text-xs text-yellow-400">Shifting to {gearName(data.targetGear)} · {data.remaining.toFixed(2)} s</p>}{rows.map(([label, value]) => <div key={label} className="flex justify-between gap-2 text-xs"><span className="text-zinc-400">{label}</span><span className="font-mono">{value}</span></div>)}{data.rejected && <p className="text-xs text-orange-300">{data.rejected}</p>}{data.mode === "manual" && <p className="text-[10px] text-zinc-400">Hold Shift to disengage the clutch; E/Q change gears, N selects neutral. W accelerates; S brakes. Release Shift to engage.</p>}<p className="text-[10px] text-zinc-500">Slip is estimated from vehicle speed rather than independent wheel RPM. Fluid loss is an educational efficiency approximation.</p></div>;
+}

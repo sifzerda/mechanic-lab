@@ -1,0 +1,26 @@
+import { describe, it, expect } from "vitest";
+import { createTransmissionState, stepTransmission, fluidEfficiency } from "../src/mechanics/transmissionSimulation.js";
+const spec = { engine: { redlineRPM: 6500 }, wheels: { radius: 0.32 }, transmission: { ratios: { '-1': -3.3, 0: 0, 1: 3.6, 2: 2.1, 3: 1.4, 4: 1, 5: 0.8 }, finalDrive: 3.9, efficiency: 0.95 } };
+const settings = { clutchEfficiency: 1, efficiency: 1, shiftDelay: 0.3 };
+const input = { speed: 0, demand: 0, rpm: 800, mode: 'manual', clutch: true, shiftRequest: 0 };
+const dt = 1/120;
+const step = (s, i = {}, c = {}) => stepTransmission(s, spec, { ...settings, ...c }, { ...input, ...i }, dt);
+const run = (s, i = {}, c = {}, n = 60) => { let result; for (let j=0;j<n;j++) result=step(s,i,c); return result; };
+const manual = () => { const s = createTransmissionState(); step(s); return s; };
+describe('Transmission simulation', () => {
+  it('starts in neutral', () => expect(step(manual()).ratio).toBe(0));
+  it('requires the clutch for manual shifts', () => { const s=manual(); step(s,{clutch:false,shiftRequest:1,shiftDirection:1}); expect(s.gear).toBe(0); expect(s.rejected).toBe('Press clutch to shift'); });
+  it('interrupts torque during a shift', () => { const s=manual(); const r=step(s,{shiftRequest:1,shiftDirection:1}); expect(s.shifting).toBe(true); expect(r.engagement).toBe(0); });
+  it('completes a delayed shift', () => { const s=manual(); run(s,{shiftRequest:1,shiftDirection:1}); expect(s.gear).toBe(1); expect(s.shifting).toBe(false); });
+  it('does not repeat a held shift request', () => { const s=manual(); run(s,{shiftRequest:1,shiftDirection:1},{},180); expect(s.gear).toBe(1); });
+  it('disengages when the clutch is pressed', () => { const s=manual(); s.gear=1; expect(step(s).engagement).toBe(0); });
+  it('engages progressively after clutch release', () => { const s=manual(); s.gear=1; const r=step(s,{clutch:false}); expect(r.engagement).toBeGreaterThan(0); expect(r.engagement).toBeLessThan(1); });
+  it('can select reverse from neutral', () => { const s=manual(); run(s,{shiftRequest:1,shiftDirection:-1}); expect(s.gear).toBe(-1); });
+  it('rejects reverse while moving forward', () => { const s=manual(); step(s,{speed:5,shiftRequest:1,shiftDirection:-1}); expect(s.gear).toBe(0); expect(s.rejected).toBe('Stop before changing direction'); });
+  it('rejects an over-rev downshift', () => { const s=manual(); s.gear=3; step(s,{speed:35,shiftRequest:1,shiftDirection:-1}); expect(s.gear).toBe(3); expect(s.rejected).toBe('Shift would over-rev engine'); });
+  it('automatically selects first gear when accelerating', () => { const s=createTransmissionState(); run(s,{mode:'automatic',demand:1,rpm:2000}); expect(s.gear).toBe(1); });
+  it('automatically upshifts at high shaft RPM', () => { const s=createTransmissionState(); s.gear=1; run(s,{mode:'automatic',speed:15,demand:1,rpm:5300}); expect(s.gear).toBe(2); });
+  it('reduces clutch torque capacity when worn', () => { const a=manual(), b=manual(); a.gear=b.gear=1; expect(run(b,{clutch:false},{clutchEfficiency:0.25}).engagement).toBeCloseTo(run(a,{clutch:false}).engagement*0.25); });
+  it('reduces efficiency as fluid leaks', () => { expect(fluidEfficiency(0)).toBeLessThan(fluidEfficiency(1)); const a=manual(),b=manual(); expect(step(a,{fluid:0}).efficiency).toBeLessThan(step(b,{fluid:1}).efficiency); });
+  it('supports instantaneous shift settings', () => { const s=manual(); step(s,{shiftRequest:1,shiftDirection:1},{shiftDelay:0}); expect(s.gear).toBe(1); expect(s.shifting).toBe(false); });
+});

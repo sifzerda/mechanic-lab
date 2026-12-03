@@ -2,6 +2,9 @@ import { AlertTriangle, Clock3 } from "lucide-react";
 import useTelemetryStore from "../store/useTelemetryStore.js";
 import useSettingsStore from "../store/useSettingsStore.js";
 import { SIMULATION_SPEEDS } from "../mechanics/mechanicalRuntime.js";
+import TransmissionReadout from "./TransmissionReadout.jsx";
+import ElectricalReadout from "./ElectricalReadout.jsx";
+import EngineReadout from "./EngineReadout.jsx";
 import { WHEEL_IDS } from "../vehicle/vehicleConfig.js";
 
 const LEVEL_NAMES = { batteryCharge: "Battery charge", fuel: "Fuel", oil: "Engine oil", coolant: "Coolant", brakeFluid: "Brake fluid", transmissionFluid: "Transmission fluid" };
@@ -18,7 +21,11 @@ function Meter({ label, value, max = 1, unit = "%", scale = 100, warning = null 
   );
 }
 
-export function CategoryRuntime({ category, wheel }) {
+export function CategoryRuntime(props) {
+  return props.category === "battery" ? <ElectricalReadout /> : props.category === "engine" ? <EngineReadout /> : props.category === "transmission" ? <TransmissionReadout /> : <FluidReadout {...props} />;
+}
+
+function FluidReadout({ category, wheel }) {
   const runtime = useTelemetryStore((state) => state.mechanicalRuntime);
   if (!runtime) return null;
   const key = CATEGORY_LEVELS[category];
@@ -51,7 +58,7 @@ export default function RuntimeReadout() {
         </select>
       </div>
       <div className="flex items-center justify-between text-[11px] text-zinc-500"><span>{paused ? "Paused" : "Elapsed mechanical time"}</span><span className="font-mono text-zinc-300">{time}</span></div>
-      <p className="text-[10px] leading-relaxed text-zinc-500">Speeds up leaks, punctures and battery drain, not vehicle motion.</p>
+      <p className="text-[10px] leading-relaxed text-zinc-500">Speeds up leaks, punctures and battery drain, not vehicle motion or engine RPM.</p>
       {warnings.length > 0 && <div className="max-h-24 space-y-1 overflow-y-auto rounded border border-orange-900/60 bg-orange-950/20 p-2">
         {warnings.map((warning) => <div key={warning.id} className="flex items-start gap-1.5 text-[11px] text-orange-300"><AlertTriangle size={12} className="mt-0.5 shrink-0" />{warning.label}</div>)}
       </div>}
