@@ -11,7 +11,7 @@ export const FAULT_PRESETS = {
   tyres: [preset("Flat tyre", { initialPressure: 0 }, "Immediate loss of pressure, reduced grip and increased drag."), preset("Slow puncture", { puncture: 0.15 }, "Progressive pressure loss."), preset("Rapid puncture", { puncture: 1 }, "Rapid progressive pressure loss."), preset("Worn tread", { tread: 0.1 }, "Reduces available traction."), preset("Underinflated tyre", { initialPressure: 15 }, "Reduced radius, grip and increased rolling resistance."), preset("Overinflated tyre", { initialPressure: 48 }, "Reduced traction.")],
   axles: [preset("Worn bearing", { bearingCondition: 0.35 }, "Increases resistance and bearing temperature."), preset("Seized bearing", { bearingCondition: 0 }, "Severe rotational resistance and estimated wheel locking."), preset("Wheel imbalance", { imbalance: 0.8 }, "Speed-dependent wheel vibration."), preset("Bent rim", { rimDamage: 0.8 }, "Visual runout, wobble and vibration."), preset("Damaged axle", { axleDamage: 0.8 }, "Reduces driven axle torque capacity and adds vibration.")],
   suspension: [preset("Worn shock absorber", { dampingMultiplier: 0.1 }, "Reduces damping and allows repeated bouncing."), preset("Broken spring", { springDamage: 1 }, "Removes spring support at the selected corner."), preset("Soft suspension", { stiffnessMultiplier: 0.4 }, "Increases suspension compression."), preset("Leaking shock", { damperCondition: 0.2 }, "Reduced damping."), preset("Worn bushings", { bushingCondition: 0.2 }, "Increased camber deflection and reduced lateral grip."), preset("Weak rebound", { reboundMultiplier: 0.2 }, "Reduced extension damping.")],
-  steering: [preset("Lost steering assistance", { assistance: 0 }, "Approximated as slower keyboard steering response."), preset("Restricted steering", { maxAngle: 10 }, "Increases turning radius.")],
+  steering: [preset("Lost steering assistance", { assistance: 0 }, "Approximated as slower keyboard steering response."), preset("Restricted steering", { maxAngle: 10 }, "Increases turning radius."), preset("Worn steering rack", { rackCondition: .2 }, "Increased steering play and reduced response."), preset("Left toe misalignment", { leftToe: 4 }, "Asymmetric steering offset."), preset("Weak self-centring", { returnStrength: .1 }, "Slower steering return.")],
   brakes: [preset("Weak brake", { efficiency: 0.2 }, "Reduces service braking at the selected wheel."), preset("Seized caliper", { caliperSeizure: 1 }, "Introduces persistent wheel resistance.")],
   hydraulics: [preset("Brake fluid leak", { brakeFluidLeak: 1 }, "Progressive fluid loss reduces service braking."), preset("Low hydraulic pressure", { brakePressure: 0.15 }, "Reduces service braking.")],
   cooling: [preset("Coolant leak", { coolantLeak: 0.8 }, "Progressive coolant loss; thermal consequences are pending.", "runtime"), preset("Failed water pump", { pumpEfficiency: 0 }, "Coolant circulation simulation is pending.", "planned")],
@@ -37,7 +37,7 @@ const FAULT_RULES = {
   tyres: { ...rules(["tread"], ["puncture"]), initialPressure: (value) => value < 27 || value > 42 },
   axles: rules(["bearingCondition"], ["axleDamage", "imbalance", "rimDamage"]),
   suspension: { ...rules(["damperCondition", "bushingCondition", "compressionMultiplier", "reboundMultiplier"], ["springDamage"]), dampingMultiplier: (value) => value < 0.5 },
-  steering: rules(["assistance"], ["backlash"], ["toeOffset"]),
+  steering: rules(["assistance", "rackCondition", "returnStrength"], ["backlash"], ["toeOffset", "leftToe", "rightToe"]),
   brakes: rules(["efficiency", "padCondition"], ["caliperSeizure"]),
   hydraulics: rules(["initialBrakeFluid", "brakePressure"], ["brakeFluidLeak"]),
   cooling: rules(["initialCoolant", "radiatorEfficiency", "pumpEfficiency", "fanEfficiency"], ["coolantLeak"]),
@@ -55,7 +55,7 @@ const LIVE = {
   transmission: ["clutchEfficiency", "efficiency", "shiftDelay", "fluidLeak"], drivetrain: ["differentialEfficiency", "driveshaftCondition", "cvJointCondition"],
   tyres: ["initialPressure", "tread", "gripMultiplier", "puncture"], axles: ["bearingCondition", "axleDamage", "imbalance", "rimDamage"],
   suspension: ["stiffnessMultiplier", "dampingMultiplier", "travelMultiplier", "springDamage", "compressionMultiplier", "reboundMultiplier", "damperCondition", "bushingCondition"],
-  steering: ["assistance", "maxAngle"], brakes: ["efficiency", "padCondition", "caliperSeizure"],
+  steering: ["assistance", "maxAngle", "backlash", "toeOffset", "rackCondition", "leftToe", "rightToe", "returnStrength"], brakes: ["efficiency", "padCondition", "caliperSeizure"],
   hydraulics: ["initialBrakeFluid", "brakeFluidLeak", "brakePressure"],
 };
 const RUNTIME = { battery: ["initialCharge", "parasiticDrain"], transmission: ["fluidLeak"], cooling: ["initialCoolant", "coolantLeak"], lubrication: ["initialOil", "oilLeak"], fuel: ["initialFuel", "fuelLeak"] };

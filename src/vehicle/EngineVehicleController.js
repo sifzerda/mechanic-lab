@@ -1,3 +1,4 @@
+import { createSteeringState, stepSteering } from "../mechanics/steeringSimulation.js";
 import { createSuspensionState, stepSuspension } from "../mechanics/suspensionSimulation.js";
 import { Vector3, Quaternion } from "three";
 import { createAxleState, stepAxle } from "../mechanics/axleSimulation.js";
@@ -37,6 +38,7 @@ export class EngineVehicleController extends VehicleController {
     this.axleImpulse = new Vector3();
     this.suspensionStates = WHEEL_IDS.map(() => createSuspensionState());
     this.suspensionImpulse = new Vector3();
+    this.steeringState = createSteeringState();
     this.seizureAngles = [0,0,0,0];
     this.tyreVectors = { forward: new Vector3(), side: new Vector3(), velocity: new Vector3(), rotation: new Quaternion() };
     this.electricalSupply = false;
@@ -68,6 +70,7 @@ export class EngineVehicleController extends VehicleController {
     if (this.engineResetEpochs) WHEEL_IDS.forEach((id,i) => {
       if (["all", "suspension", `suspension:${id}`].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.suspensionStates[i] = createSuspensionState();
     });
+    if (this.engineResetEpochs && ["steering", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.steeringState = createSteeringState();
     this.ignitionSettings = storeState.mechanics.ignition;
     this.engineResetEpochs = epochs;
   }
@@ -215,6 +218,10 @@ export class EngineVehicleController extends VehicleController {
     // The new axle model owns bearing drag; neutralise the legacy bearing penalty.
     const nominalAxles = Object.fromEntries(WHEEL_IDS.map(id => [id,{...mechanics.axles[id],bearingCondition:1}]));
     super.applyWheelControls(input, {...mechanics,tyres:nominalTyres,axles:nominalAxles}, dt);
+    const left = this.controller.wheelSteering(0) ?? 0, right = this.controller.wheelSteering(1) ?? 0;
+    const steering = stepSteering(this.steeringState, mechanics.steering, { target:(left+right)/2,left,right,speed:this.signedSpeed },dt,preferences.simulationSpeed,preferences.secondaryDamage);
+    this.controller.setWheelSteering(0,steering.left);
+    this.controller.setWheelSteering(1,steering.right);
     for (let i=0;i<4;i++) {
       const tyre = this.tyreStates[i].data;
       const nominal = this.body.mass()*9.81*VEHICLE_CONFIG.physics.rollingResistance/4;
@@ -240,10 +247,12 @@ export class EngineVehicleController extends VehicleController {
   getTelemetry() {
     const base = super.getTelemetry();
     const engineValues = engineTelemetry(this.engineState);
-    return { ...base, ...engineValues, suspensionData: this.suspensionStates.map(s=>s.data ? {...s.data} : null), axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...this.suspensionStates.flatMap((s,i)=>s.data?.temperature > 110 ? [{id:`damper-hot-${i}`,label:`${WHEEL_IDS[i]} damper overheating`}] : []), ...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
+    return { ...base, ...engineValues, steeringData: this.steeringState.data ? {...this.steeringState.data} : null, suspensionData: this.suspensionStates.map(s=>s.data ? {...s.data} : null), axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.steeringState.data?.health < .3 ? [{id:"steering-rack",label:"Severe steering rack wear"}] : []), ...this.suspensionStates.flatMap((s,i)=>s.data?.temperature > 110 ? [{id:`damper-hot-${i}`,label:`${WHEEL_IDS[i]} damper overheating`}] : []), ...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
   }
   reset() {
     super.reset();
+    this.steeringState.rack=0;
+    this.steeringState.data=null;
     this.seizureAngles.fill(0);
     this.suspensionStates.forEach(s=>{s.previousLength=null; s.data=null;});
     this.drivetrainState = createDrivetrainState();

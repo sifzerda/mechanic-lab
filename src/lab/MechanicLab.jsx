@@ -1,3 +1,4 @@
+import { STEERING_PARAMETERS } from "./steeringDefinition.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, RotateCcw, SlidersHorizontal } from "lucide-react";
 import useMechanicStore from "../store/useMechanicStore.js";
@@ -10,7 +11,7 @@ import ParameterControl, { formatParameter } from "./ParameterControl.jsx";
 import WheelSelector from "./WheelSelector.jsx";
 import RuntimeReadout, { CategoryRuntime } from "./RuntimeReadout.jsx";
 
-const MECHANIC_CATEGORIES = BASE_CATEGORIES.map(c => c.id === "suspension" ? {...c, parameters:[...c.parameters,...SUSPENSION_PARAMETERS]} : c);
+const MECHANIC_CATEGORIES = BASE_CATEGORIES.map(c => c.id === "suspension" ? {...c, parameters:[...c.parameters,...SUSPENSION_PARAMETERS]} : c.id === "steering" ? {...c,parameters:[...c.parameters,...STEERING_PARAMETERS]} : c);
 const DEFAULTS = createMechanicDefaults();
 
 function PresetPicker({ category, wheel }) {
