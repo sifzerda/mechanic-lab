@@ -1,0 +1,23 @@
+import { describe,it,expect } from 'vitest';
+import { createTyreState,stepTyre,tyreProperties,surfaceAt } from '../src/mechanics/tyreSimulation.js';
+const settings={tread:1,gripMultiplier:1};
+const input={pressure:34,surface:'asphalt',longitudinalSpeed:10,lateralSpeed:0,wheelOmega:10/.32,load:3500,contact:true};
+const props=(p=34,t=1,s='asphalt')=>tyreProperties(p,t,1,55,s);
+describe('Tyre simulation',()=>{
+ it('recognises road',()=>expect(surfaceAt(0,0)).toBe('asphalt'));
+ it('recognises gravel',()=>expect(surfaceAt(-22,8)).toBe('gravel'));
+ it('recognises grass',()=>expect(surfaceAt(80,0)).toBe('grass'));
+ it('recognises testing area',()=>expect(surfaceAt(25,8)).toBe('asphalt'));
+ it('reduces flat tyre radius',()=>expect(props(0).radius).toBeLessThan(props().radius));
+ it('increases flat tyre resistance',()=>expect(props(0).rollingCoefficient).toBeGreaterThan(props().rollingCoefficient));
+ it('reduces overinflated grip',()=>expect(props(48).grip).toBeLessThan(props().grip));
+ it('reduces worn tread grip',()=>expect(props(34,0).grip).toBeLessThan(props().grip));
+ it('reduces grass grip',()=>expect(props(34,1,'grass').grip).toBeLessThan(props().grip));
+ it('reports zero slip at matching speed',()=>expect(stepTyre(createTyreState(),settings,input,.01).slip).toBeCloseTo(0));
+ it('detects wheel spin',()=>expect(stepTyre(createTyreState(),settings,{...input,wheelOmega:100},.01).slip).toBeGreaterThan(0));
+ it('detects locked wheel',()=>expect(stepTyre(createTyreState(),settings,{...input,wheelOmega:0},.01).slip).toBe(-1));
+ it('detects lateral slip',()=>expect(stepTyre(createTyreState(),settings,{...input,lateralSpeed:5},.01).slipAngle).toBeGreaterThan(0));
+ it('heats and wears during slip',()=>{const s=createTyreState();const t=stepTyre(s,settings,{...input,wheelOmega:100},1);expect(t.temperature).toBeGreaterThan(20);expect(t.tread).toBeLessThan(1);});
+ it('cools airborne tyres',()=>{const s=createTyreState();s.temperature=80;expect(stepTyre(s,settings,{...input,contact:false,surface:'airborne'},1).temperature).toBeLessThan(80);});
+ it('accelerates wear with mechanical time',()=>{const i={...input,wheelOmega:100};expect(stepTyre(createTyreState(),settings,i,1,10).tread).toBeLessThan(stepTyre(createTyreState(),settings,i,1,1).tread);});
+});

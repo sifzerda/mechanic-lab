@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RigidBody, CuboidCollider, useRapier, useBeforePhysicsStep, useAfterPhysicsStep } from "@react-three/rapier";
 import CarBody from "./CarBody.jsx";
+import SkidMarks from "./SkidMarks.jsx";
 import Wheel from "./Wheel.jsx";
 import VehicleDebug from "./VehicleDebug.jsx";
 import { EngineVehicleController } from "./EngineVehicleController.js";
@@ -96,11 +97,14 @@ export default function Car({ bodyRef }) {
   });
 
   return (
+    <>
+    <SkidMarks controllerRef={controllerRef} />
     <RigidBody ref={bodyRef} type="dynamic" colliders={false} position={physics.spawnPosition} linearDamping={physics.linearDamping} angularDamping={physics.angularDamping} additionalSolverIterations={2} canSleep={false} ccd>
       <CuboidCollider args={[chassis.width / 2, 0.25, chassis.length / 2]} density={0} friction={0.35} restitution={0} />
       <group ref={visualRef}><CarBody /></group>
       {WHEEL_IDS.map((id, index) => <Wheel key={id} index={index} controllerRef={controllerRef} />)}
       <VehicleDebug controllerRef={controllerRef} />
     </RigidBody>
+    </>
   );
 }

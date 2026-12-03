@@ -1,3 +1,5 @@
+import { Vector3, Quaternion } from "three";
+import { createTyreState, stepTyre, surfaceAt } from "../mechanics/tyreSimulation.js";
 // Extends the Stage 3 controller; preserves its suspension, tyre, steering and brake code.
 import { VehicleController } from "./VehicleController.js";
 import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig.js";
@@ -28,6 +30,8 @@ export class EngineVehicleController extends VehicleController {
     this.engineState.omega = 0;
     this.runtime = null;
     this.drivetrainState = createDrivetrainState();
+    this.tyreStates = WHEEL_IDS.map(() => createTyreState());
+    this.tyreVectors = { forward: new Vector3(), side: new Vector3(), velocity: new Vector3(), rotation: new Quaternion() };
     this.electricalSupply = false;
   }
   syncRuntime(runtime, storeState) {
@@ -48,6 +52,9 @@ export class EngineVehicleController extends VehicleController {
     }
     if (this.engineResetEpochs && ["ignition", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.ignitionState = createIgnitionState();
     if (this.engineResetEpochs && ["drivetrain", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.drivetrainState = createDrivetrainState();
+    if (this.engineResetEpochs) WHEEL_IDS.forEach((id,i) => {
+      if (["all", "tyres", `tyres:${id}`].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.tyreStates[i] = createTyreState(storeState.mechanics.tyres[id].tread);
+    });
     this.ignitionSettings = storeState.mechanics.ignition;
     this.engineResetEpochs = epochs;
   }
@@ -63,9 +70,34 @@ export class EngineVehicleController extends VehicleController {
     this.throttle = Math.max(0, this.throttle);
     this.throttle += (target - this.throttle) * (1 - Math.exp(-6 * dt));
   }
+  updateTyres(mechanics, dt, scale) {
+    const v = this.controller, q = this.body.rotation(), vectors = this.tyreVectors;
+    vectors.rotation.set(q.x,q.y,q.z,q.w);
+    WHEEL_IDS.forEach((id,i) => {
+      const contact = v.wheelIsInContact(i), point = contact ? v.wheelContactPoint(i) : null;
+      const velocity = point && this.body.velocityAtPoint ? this.body.velocityAtPoint(point) : this.body.linvel();
+      vectors.velocity.set(velocity.x,velocity.y,velocity.z);
+      const angle = v.wheelSteering(i) ?? 0;
+      vectors.forward.set(-Math.sin(angle),0,-Math.cos(angle)).applyQuaternion(vectors.rotation);
+      vectors.side.set(Math.cos(angle),0,-Math.sin(angle)).applyQuaternion(vectors.rotation);
+      const longitudinalSpeed = vectors.velocity.dot(vectors.forward), lateralSpeed = vectors.velocity.dot(vectors.side);
+      const oldRadius = this.tyreStates[i].data?.radius ?? wheels.radius;
+      const spin = i < 2 ? this.drivetrainState.spin[i] : 0;
+      const serviceBrake = this.brake * mechanics.brakes[id].efficiency * mechanics.brakes[id].padCondition * mechanics.hydraulics.brakePressure * mechanics.hydraulics.initialBrakeFluid;
+      const locked = Math.max(serviceBrake, i >= 2 && this.currentHandbrake ? 1 : 0);
+      const data = stepTyre(this.tyreStates[i], mechanics.tyres[id], { pressure: mechanics.tyres[id].initialPressure, surface: point ? surfaceAt(point.x,point.z) : "airborne", contact, load: contact ? Math.min(VEHICLE_CONFIG.physics.maxSuspensionForce,v.wheelSuspensionForce(i) ?? 0) : 0, longitudinalSpeed,lateralSpeed,wheelOmega: longitudinalSpeed/oldRadius*(1-Math.min(1,locked)**3)+spin, radius:wheels.radius,reference:wheels.pressure },dt,scale);
+      v.setWheelRadius(i,data.radius);
+      // Airborne wheels retain nominal grip for the next contact query.
+      const grip = contact ? data.grip : 1;
+      v.setWheelFrictionSlip(i,VEHICLE_CONFIG.physics.frictionSlip*grip);
+      v.setWheelSideFrictionStiffness(i,VEHICLE_CONFIG.physics.sideFrictionStiffness*grip);
+    });
+  }
   applyWheelControls(input, mechanics, dt) {
     const preferences = useSettingsStore.getState();
     const mode = preferences.transmissionMode;
+    this.currentHandbrake = input.handbrake;
+    this.updateTyres(mechanics, dt, preferences.simulationSpeed);
     const electrical = this.electrical;
     electrical.ignition = input.ignitionOn;
     electrical.headlights = input.headlights;
@@ -97,7 +129,8 @@ export class EngineVehicleController extends VehicleController {
     const path = drivetrainHealth(mechanics.drivetrain);
     const axleCapacity = Math.min(1 - mechanics.axles.FL.axleDamage, 1 - mechanics.axles.FR.axleDamage);
     const engagement = result.engagement * path * clamp(axleCapacity, 0, 1);
-    const rollingOmega = this.signedSpeed / wheels.radius;
+    const drivenRadius = (this.tyreStates[0].data.radius + this.tyreStates[1].data.radius) / 2;
+    const rollingOmega = this.signedSpeed / drivenRadius;
     const spinOmega = this.drivetrainState.spin.reduce((sum, value) => sum + value, 0) / 2;
     const shaftOmega = Math.abs(rollingOmega + spinOmega) * Math.abs(ratio);
     const shaftRPM = omegaToRPM(shaftOmega);
@@ -120,22 +153,33 @@ export class EngineVehicleController extends VehicleController {
       grip: this.controller.wheelFrictionSlip(i) ?? 0,
       lateralForce: (this.controller.wheelSideImpulse(i) ?? 0) / dt,
       condition: 1 - mechanics.axles[WHEEL_IDS[i]].axleDamage,
+      roadSpeed: this.tyreStates[i].data.longitudinalSpeed,
+      radius: this.tyreStates[i].data.radius,
     }));
-    const data = stepDrivetrain(this.drivetrainState, mechanics.drivetrain, { wheels: contacts, radius: wheels.radius, axleTorque, roadSpeed: this.signedSpeed, steering: this.steering }, dt);
-    this.driveForce = data.outputTorque / wheels.radius;
-    this.engineBrakeForce = connected && speed > 0.6 ? Math.max(0, -torque) * Math.abs(ratio) * efficiency * path / wheels.radius : 0;
-    super.applyWheelControls(input, mechanics, dt);
+    const data = stepDrivetrain(this.drivetrainState, mechanics.drivetrain, { wheels: contacts, radius: drivenRadius, axleTorque, roadSpeed: this.signedSpeed, steering: this.steering }, dt);
+    this.driveForce = data.wheels.reduce((sum,w,i)=>sum+w.torque/this.tyreStates[i].data.radius,0);
+    this.engineBrakeForce = connected && speed > 0.6 ? Math.max(0, -torque) * Math.abs(ratio) * efficiency * path / drivenRadius : 0;
+    // The base controller adds nominal rolling resistance and an old pressure penalty.
+    // Pass nominal pressure only to its brake calculation; the live tyre model owns grip.
+    const nominalTyres = Object.fromEntries(WHEEL_IDS.map(id => [id,{...mechanics.tyres[id],initialPressure:wheels.pressure}]));
+    super.applyWheelControls(input, {...mechanics,tyres:nominalTyres}, dt);
+    for (let i=0;i<4;i++) {
+      const tyre = this.tyreStates[i].data;
+      const nominal = this.body.mass()*9.81*VEHICLE_CONFIG.physics.rollingResistance/4;
+      const extra = tyre.contact ? Math.max(0,tyre.load*tyre.rollingCoefficient-nominal) : 0;
+      this.controller.setWheelBrake(i,(this.controller.wheelBrake(i) ?? 0)+extra*dt);
+    }
     for (let i = 0; i < 2; i++) {
       const baseline = this.controller.wheelBrake(i) ?? 0;
       const resistance = baseline + data.drag * dt / 2;
-      const force = data.wheels[i].torque / wheels.radius;
+      const force = data.wheels[i].torque / this.tyreStates[i].data.radius;
       if (driveAllowed && force !== 0 && !input.handbrake) {
         const net = Math.abs(force) - resistance / dt;
         this.controller.setWheelEngineForce(i, Math.sign(force) * Math.max(0, net));
         this.controller.setWheelBrake(i, Math.max(0, -net) * dt);
       } else {
         this.controller.setWheelEngineForce(i, 0);
-        const engineBrake = Math.min(this.engineBrakeForce / 2, data.wheels[i].capacity / wheels.radius);
+        const engineBrake = Math.min(this.engineBrakeForce / 2, data.wheels[i].capacity / this.tyreStates[i].data.radius);
         this.controller.setWheelBrake(i, resistance + engineBrake * dt);
       }
     }
@@ -144,7 +188,7 @@ export class EngineVehicleController extends VehicleController {
   getTelemetry() {
     const base = super.getTelemetry();
     const engineValues = engineTelemetry(this.engineState);
-    return { ...base, ...engineValues, batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
+    return { ...base, ...engineValues, tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
   }
   reset() {
     super.reset();
