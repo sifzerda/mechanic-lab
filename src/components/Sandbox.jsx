@@ -1,13 +1,14 @@
 // src/components/Sandbox.jsx
-import { Suspense, useRef, useMemo } from "react";
+import { Suspense, useMemo, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { Object3D } from "three";
 import Ground from "../environment/Ground";
 import Car from "../vehicle/Car";
 import VehicleCamera from "../cameras/VehicleCamera";
-import { VEHICLE_CONFIG } from "../vehicle/vehicleConfig";
+import useVehicleBounds from "../hooks/useVehicleBounds";
 import useSettingsStore from "../store/useSettingsStore";
+import { VEHICLE_CONFIG } from "../vehicle/vehicleConfig";
 
 function SceneLighting({ bodyRef }) {
   const lightRef = useRef(null);
@@ -23,6 +24,7 @@ function SceneLighting({ bodyRef }) {
 
     target.position.set(x, y, z);
     light.position.set(x + 20, y + 35, z + 15);
+
     target.updateMatrixWorld();
   });
 
@@ -39,10 +41,10 @@ function SceneLighting({ bodyRef }) {
         intensity={2.5}
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-25}
-        shadow-camera-right={25}
-        shadow-camera-top={25}
-        shadow-camera-bottom={-25}
+        shadow-camera-left={-30}
+        shadow-camera-right={30}
+        shadow-camera-top={30}
+        shadow-camera-bottom={-30}
         shadow-camera-near={1}
         shadow-camera-far={100}
         shadow-normalBias={0.02}
@@ -51,9 +53,25 @@ function SceneLighting({ bodyRef }) {
   );
 }
 
-function Scene() {
+function DrivingWorld() {
   const bodyRef = useRef(null);
 
+  useVehicleBounds(bodyRef);
+
+  return (
+    <>
+      <Ground />
+
+      <Car bodyRef={bodyRef} />
+
+      <VehicleCamera bodyRef={bodyRef} />
+
+      <SceneLighting bodyRef={bodyRef} />
+    </>
+  );
+}
+
+function Scene() {
   const paused = useSettingsStore((state) => state.paused);
   const showColliders = useSettingsStore((state) => state.showColliders);
 
@@ -63,19 +81,14 @@ function Scene() {
 
       <fog attach="fog" args={["#a6c4dc", 100, 240]} />
 
-      <SceneLighting bodyRef={bodyRef} />
-
       <Physics
         gravity={[0, -9.81, 0]}
         timeStep={VEHICLE_CONFIG.physics.timeStep}
         paused={paused}
         debug={showColliders}
       >
-        <Ground />
-        <Car bodyRef={bodyRef} />
+        <DrivingWorld />
       </Physics>
-
-      <VehicleCamera bodyRef={bodyRef} />
     </>
   );
 }

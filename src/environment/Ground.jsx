@@ -1,48 +1,84 @@
 // src/environment/Ground.jsx
 
-import { RigidBody, CuboidCollider } from "@react-three/rapier";
+import { useEffect, useMemo } from "react";
+import { RigidBody, TrimeshCollider } from "@react-three/rapier";
+
+import RoadMarkings from "./RoadMarkings";
+
+import { TERRAIN_CONFIG } from "./terrainConfig";
+import {
+  createTerrainGeometry,
+  createSurfaceGeometry,
+} from "./terrainGeometry";
 
 export default function Ground() {
-  return (
-    <group>
-      <RigidBody type="fixed" colliders={false}>
-        <CuboidCollider args={[100, 0.25, 100]} position={[0, -0.25, 0]} />
+  const terrain = useMemo(createTerrainGeometry, []);
 
-        <mesh position={[0, -0.25, 0]} receiveShadow>
-          <boxGeometry args={[200, 0.5, 200]} />
-          <meshStandardMaterial color="#657c46" roughness={1} />
+  const colliderArgs = useMemo(() => [
+    new Float32Array(terrain.attributes.position.array),
+    new Uint32Array(terrain.index.array),
+  ], [terrain]);
+
+  const road = useMemo(() => createSurfaceGeometry({
+    width: TERRAIN_CONFIG.road.width,
+    length: TERRAIN_CONFIG.road.length,
+    segmentsX: 16,
+    segmentsZ: 184,
+    offset: 0.035,
+  }), []);
+
+  const testArea = useMemo(() => createSurfaceGeometry({
+    ...TERRAIN_CONFIG.testArea,
+    segmentsX: 24,
+    segmentsZ: 24,
+    offset: 0.035,
+  }), []);
+
+  useEffect(() => {
+    return () => {
+      terrain.dispose();
+      road.dispose();
+      testArea.dispose();
+    };
+  }, [terrain, road, testArea]);
+
+  return (
+    <>
+      <RigidBody type="fixed" colliders={false}>
+        <TrimeshCollider
+          args={colliderArgs}
+          friction={0.9}
+          restitution={0}
+        />
+
+        <mesh geometry={terrain} receiveShadow>
+          <meshStandardMaterial
+            vertexColors
+            roughness={1}
+            metalness={0}
+          />
         </mesh>
       </RigidBody>
 
-      {/* Asphalt testing surface */}
-      <mesh position={[0, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[18, 160]} />
-        <meshStandardMaterial color="#484b50" roughness={0.95} />
+      {/* Main asphalt road */}
+      <mesh geometry={road} receiveShadow>
+        <meshStandardMaterial
+          color={TERRAIN_CONFIG.colors.asphalt}
+          roughness={0.95}
+          metalness={0}
+        />
       </mesh>
 
-      {/* Road edges */}
-      {[-8.5, 8.5].map((x) => (
-        <mesh
-          key={x}
-          position={[x, 0.01, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <planeGeometry args={[0.12, 160]} />
-          <meshBasicMaterial color="#e4e4e7" />
-        </mesh>
-      ))}
+      {/* Flat testing area */}
+      <mesh geometry={testArea} receiveShadow>
+        <meshStandardMaterial
+          color={TERRAIN_CONFIG.colors.asphalt}
+          roughness={0.95}
+          metalness={0}
+        />
+      </mesh>
 
-      {/* Centre markings */}
-      {Array.from({ length: 20 }, (_, index) => (
-        <mesh
-          key={index}
-          position={[0, 0.01, -76 + index * 8]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <planeGeometry args={[0.12, 4]} />
-          <meshBasicMaterial color="#e4e4e7" />
-        </mesh>
-      ))}
-    </group>
+      <RoadMarkings />
+    </>
   );
 }
