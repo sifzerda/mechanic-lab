@@ -14,7 +14,7 @@ export const FAULT_PRESETS = {
   steering: [preset("Lost steering assistance", { assistance: 0 }, "Approximated as slower keyboard steering response."), preset("Restricted steering", { maxAngle: 10 }, "Increases turning radius."), preset("Worn steering rack", { rackCondition: .2 }, "Increased steering play and reduced response."), preset("Left toe misalignment", { leftToe: 4 }, "Asymmetric steering offset."), preset("Weak self-centring", { returnStrength: .1 }, "Slower steering return.")],
   brakes: [preset("Weak brake", { efficiency: 0.2 }, "Reduces service braking at the selected wheel."), preset("Seized caliper", { caliperSeizure: 1 }, "Introduces persistent wheel resistance.")],
   hydraulics: [preset("Failed master cylinder", {masterCylinderCondition:0}, "Loss of hydraulic service braking."), preset("Air in lines", {airInLines:.8}, "Reduced hydraulic pressure."), preset("Failed booster", {boosterCondition:0}, "Reduced brake assistance."), preset("Brake fluid leak", { brakeFluidLeak: 1 }, "Progressive fluid loss reduces service braking."), preset("Low hydraulic pressure", { brakePressure: 0.15 }, "Reduces service braking.")],
-  cooling: [preset("Coolant leak", { coolantLeak: 0.8 }, "Progressive coolant loss; thermal consequences are pending.", "runtime"), preset("Failed water pump", { pumpEfficiency: 0 }, "Coolant circulation simulation is pending.", "planned")],
+  cooling: [preset("Coolant leak", { coolantLeak: 0.8 }, "Progressive coolant loss reduces circulation and heat rejection.", "runtime"), preset("Failed water pump", { pumpEfficiency: 0 }, "Coolant circulation stops.", "live"), preset("Blocked radiator", { radiatorEfficiency: 0 }, "Radiator cannot reject heat."), preset("Failed cooling fan", { fanEfficiency: 0 }, "Reduced cooling at low road speed."), preset("Low coolant", { initialCoolant: 0.15 }, "Reduced heat transfer.")],
   lubrication: [preset("Oil leak", { oilLeak: 0.8 }, "Progressive oil loss; oil pressure and wear are pending.", "runtime"), preset("Failed oil pump", { pumpEfficiency: 0 }, "Oil pressure simulation is pending.", "planned")],
   fuel: [preset("Empty tank", { initialFuel: 0 }, "Empty tank stops combustion; fuel consumption is pending.", "approximate"), preset("Fuel leak", { fuelLeak: 0.8 }, "Progressive fuel loss; engine stops when the tank empties.", "approximate"), preset("Weak fuel pump", { pumpEfficiency: 0.2 }, "Fuel delivery simulation is pending.", "planned")],
   intake: [preset("Clogged air filter", { airRestriction: 0.8 }, "Airflow and power effects are pending.", "planned"), preset("Vacuum leak", { vacuumLeak: 0.6 }, "Mixture and idle effects are pending.", "planned"), preset("Exhaust leak", { exhaustLeak: 0.8 }, "Exhaust sound and visual effects are pending.", "planned")],
@@ -48,6 +48,7 @@ const FAULT_RULES = {
 
 // Runtime status of each parameter at Stage 5; this is not a diagnostic model.
 const LIVE = {
+  cooling: ["radiatorEfficiency", "pumpEfficiency", "fanEfficiency"],
   ignition: ["cylinder1", "cylinder2", "cylinder3", "cylinder4", "timingOffset"],
   battery: ["initialCharge", "condition", "starterEfficiency", "alternatorEfficiency", "parasiticDrain"],
   chassis: ["massMultiplier", "frontWeightBias", "centerOfMassHeight", "ackermann", "frontAntiRoll", "rearAntiRoll"],

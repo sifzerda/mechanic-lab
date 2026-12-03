@@ -1,3 +1,4 @@
+import CoolingReadout from "./CoolingReadout.jsx";
 import BrakeReadout from "./BrakeReadout.jsx";
 import SteeringReadout from "./SteeringReadout.jsx";
 import SuspensionReadout from "./SuspensionReadout.jsx";
@@ -29,7 +30,7 @@ function Meter({ label, value, max = 1, unit = "%", scale = 100, warning = null 
 }
 
 export function CategoryRuntime(props) {
-  return props.category === "brakes" || props.category === "hydraulics" ? <BrakeReadout {...props} /> : props.category === "steering" ? <SteeringReadout /> : props.category === "suspension" ? <SuspensionReadout wheel={props.wheel} /> : props.category === "axles" ? <AxleReadout wheel={props.wheel} /> : props.category === "tyres" ? <TyreReadout wheel={props.wheel} /> : props.category === "drivetrain" ? <DrivetrainReadout /> : props.category === "ignition" ? <IgnitionReadout /> : props.category === "battery" ? <ElectricalReadout /> : props.category === "engine" ? <EngineReadout /> : props.category === "transmission" ? <TransmissionReadout /> : <FluidReadout {...props} />;
+  return props.category === "cooling" ? <CoolingReadout /> : props.category === "brakes" || props.category === "hydraulics" ? <BrakeReadout {...props} /> : props.category === "steering" ? <SteeringReadout /> : props.category === "suspension" ? <SuspensionReadout wheel={props.wheel} /> : props.category === "axles" ? <AxleReadout wheel={props.wheel} /> : props.category === "tyres" ? <TyreReadout wheel={props.wheel} /> : props.category === "drivetrain" ? <DrivetrainReadout /> : props.category === "ignition" ? <IgnitionReadout /> : props.category === "battery" ? <ElectricalReadout /> : props.category === "engine" ? <EngineReadout /> : props.category === "transmission" ? <TransmissionReadout /> : <FluidReadout {...props} />;
 }
 
 function FluidReadout({ category, wheel }) {
