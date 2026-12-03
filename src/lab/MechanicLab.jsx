@@ -1,6 +1,7 @@
+import DiagnosticGuide from "./DiagnosticGuide.jsx";
 import { HYDRAULIC_PARAMETERS } from "./brakeDefinition.js";
 import { STEERING_PARAMETERS } from "./steeringDefinition.js";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, RotateCcw, SlidersHorizontal } from "lucide-react";
 import useMechanicStore from "../store/useMechanicStore.js";
 import { createMechanicDefaults } from "../mechanics/extendedMechanicDefaults.js";
@@ -38,7 +39,7 @@ function PresetPicker({ category, wheel }) {
   );
 }
 
-function CategoryPanel({ category, changes, wheel, setWheel }) {
+const CategoryPanel = memo(function CategoryPanel({ category, changes, wheel, setWheel }) {
   const values = useMechanicStore((state) => state.mechanics[category.id]);
   const setParameter = useMechanicStore((state) => state.setParameter);
   const resetCategory = useMechanicStore((state) => state.resetCategory);
@@ -53,6 +54,7 @@ function CategoryPanel({ category, changes, wheel, setWheel }) {
       {category.perWheel && <WheelSelector value={wheel} onChange={setWheel} modifiedWheels={modifiedWheels} faultWheels={faultWheels} />}
       <PresetPicker category={category} wheel={wheel} />
       <CategoryRuntime category={category.id} wheel={wheel} />
+      <DiagnosticGuide category={category.id} />
       {category.parameters.map((definition) => (
         <ParameterControl key={`${scope}:${definition.id}`} definition={definition} value={getSelectionValue(values, definition.id, scope)} defaultValue={category.perWheel ? defaults.FL[definition.id] : defaults[definition.id]} fault={changes.some((change) => change.definition.id === definition.id && change.fault && (scope === "all" || change.wheel === scope))} status={getParameterStatus(category.id, definition.id)} onChange={(value) => setParameter(category.id, definition.id, value, scope)} />
       ))}
@@ -60,7 +62,7 @@ function CategoryPanel({ category, changes, wheel, setWheel }) {
       <button type="button" onClick={() => resetCategory(category.id)} className="flex w-full items-center justify-center gap-2 rounded border border-zinc-700 p-2 text-xs text-zinc-400 hover:bg-zinc-800"><RotateCcw size={13} /> Reset category{category.perWheel ? " (all wheels)" : ""}</button>
     </div>
   );
-}
+});
 
 function FaultSummary({ faults, modifiedCount, onSelect }) {
   const [open, setOpen] = useState(false);

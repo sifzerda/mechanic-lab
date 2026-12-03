@@ -1,9 +1,10 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 const MAX_SEGMENTS=2048, WIDTH=.15;
 export default function SkidMarks({ controllerRef }) {
   const geometry=useMemo(()=>{const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(new Float32Array(MAX_SEGMENTS*18),3));g.setDrawRange(0,0);return g;},[]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   const state=useRef({cursor:0,count:0,previous:[null,null,null,null]});
   const side=useMemo(()=>new Vector3(),[]);
   useFrame(()=>{

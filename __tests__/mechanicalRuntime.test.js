@@ -1,11 +1,25 @@
 import { describe, it, expect } from "vitest";
-import { createMechanicDefaults } from "../src/mechanics/mechanicDefaults.js";
+import { createMechanicDefaults } from "../src/mechanics/extendedMechanicDefaults.js";
 import { MechanicalRuntime, LOSS_RATES, createRuntimeState, advanceRuntime } from "../src/mechanics/mechanicalRuntime.js";
 import { FAULT_PRESETS, getCategoryChanges, getSelectionValue, getParameterStatus } from "../src/lab/faultPresets.js";
-import { MECHANIC_CATEGORIES } from "../src/lab/mechanicDefinitions.js";
+import { MECHANIC_CATEGORIES as BASE_CATEGORIES } from "../src/lab/mechanicDefinitions.js";
+import { SUSPENSION_PARAMETERS } from "../src/lab/suspensionDefinition.js";
+import { STEERING_PARAMETERS } from "../src/lab/steeringDefinition.js";
+import { HYDRAULIC_PARAMETERS } from "../src/lab/brakeDefinition.js";
 import useMechanicStore from "../src/store/useMechanicStore.js";
 
-const setup = (mutate = () => {}) => {
+const EXTRA_PARAMETERS = {
+  suspension: SUSPENSION_PARAMETERS,
+  steering: STEERING_PARAMETERS,
+  hydraulics: HYDRAULIC_PARAMETERS,
+};
+
+const MECHANIC_CATEGORIES = BASE_CATEGORIES.map((category) => ({
+  ...category,
+  parameters: [...category.parameters, ...(EXTRA_PARAMETERS[category.id] ?? [])],
+}));
+
+const setup = (mutate = () => { }) => {
   const mechanics = createMechanicDefaults();
   mutate(mechanics);
   const store = { mechanics, resetEpochs: {} };
@@ -124,7 +138,7 @@ describe("Fault presets and indicators", () => {
       expect(category).toBeDefined();
       const baseline = category.perWheel ? defaults[id].FL : defaults[id];
       for (const preset of presets) for (const [key, value] of Object.entries(preset.values)) {
-        expect(Object.hasOwn(baseline, key)).toBe(true);
+        expect(Object.hasOwn(baseline, key), `Invalid fault preset parameter: ${id}.${key}`).toBe(true);
         const definition = category.parameters.find((p) => p.id === key);
         expect(definition).toBeDefined();
         expect(value).toBeGreaterThanOrEqual(definition.min);

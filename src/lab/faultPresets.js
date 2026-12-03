@@ -16,8 +16,8 @@ export const FAULT_PRESETS = {
   hydraulics: [preset("Failed master cylinder", {masterCylinderCondition:0}, "Loss of hydraulic service braking."), preset("Air in lines", {airInLines:.8}, "Reduced hydraulic pressure."), preset("Failed booster", {boosterCondition:0}, "Reduced brake assistance."), preset("Brake fluid leak", { brakeFluidLeak: 1 }, "Progressive fluid loss reduces service braking."), preset("Low hydraulic pressure", { brakePressure: 0.15 }, "Reduces service braking.")],
   cooling: [preset("Coolant leak", { coolantLeak: 0.8 }, "Progressive coolant loss reduces circulation and heat rejection.", "runtime"), preset("Failed water pump", { pumpEfficiency: 0 }, "Coolant circulation stops.", "live"), preset("Blocked radiator", { radiatorEfficiency: 0 }, "Radiator cannot reject heat."), preset("Failed cooling fan", { fanEfficiency: 0 }, "Reduced cooling at low road speed."), preset("Low coolant", { initialCoolant: 0.15 }, "Reduced heat transfer.")],
   lubrication: [preset("Oil leak", { oilLeak: 0.8 }, "Progressive oil loss reduces oil pressure and film strength.", "runtime"), preset("Failed oil pump", { pumpEfficiency: 0 }, "Loss of oil pressure; optional progressive seizure.", "live"), preset("Low oil level", { initialOil: .1 }, "Reduced pickup and oil pressure.", "runtime")],
-  fuel: [preset("Empty tank", { initialFuel: 0 }, "Empty tank stops combustion; fuel consumption is pending.", "approximate"), preset("Fuel leak", { fuelLeak: 0.8 }, "Progressive fuel loss; engine stops when the tank empties.", "approximate"), preset("Weak fuel pump", { pumpEfficiency: 0.2 }, "Fuel delivery simulation is pending.", "planned")],
-  intake: [preset("Clogged air filter", { airRestriction: 0.8 }, "Airflow and power effects are pending.", "planned"), preset("Vacuum leak", { vacuumLeak: 0.6 }, "Mixture and idle effects are pending.", "planned"), preset("Exhaust leak", { exhaustLeak: 0.8 }, "Exhaust sound and visual effects are pending.", "planned")],
+  fuel: [preset("Empty tank", { initialFuel: 0 }, "Empty tank stops combustion; fuel consumption is simulated.", "approximate"), preset("Fuel leak", { fuelLeak: 0.8 }, "Progressive fuel loss; engine stops when the tank empties.", "approximate"), preset("Weak fuel pump", { pumpEfficiency: 0.2 }, "Reduced fuel pressure and power.", "live")],
+  intake: [preset("Clogged air filter", { airRestriction: 0.8 }, "Restricted intake reduces power.", "live"), preset("Vacuum leak", { vacuumLeak: 0.6 }, "Lean mixture and rough idle.", "live"), preset("Exhaust leak", { exhaustLeak: 0.8 }, "Small torque penalty; sound effects pending.", "approximate")],
 };
 
 // Only parameters that describe faults/poor condition are classified as faults.
@@ -48,12 +48,14 @@ const FAULT_RULES = {
 
 // Runtime status of each parameter at Stage 5; this is not a diagnostic model.
 const LIVE = {
+  intake: ["airRestriction", "vacuumLeak", "exhaustRestriction", "exhaustLeak"],
+  fuel: ["pumpEfficiency", "injectorEfficiency"],
   lubrication: ["pumpEfficiency"],
   cooling: ["radiatorEfficiency", "pumpEfficiency", "fanEfficiency"],
   ignition: ["cylinder1", "cylinder2", "cylinder3", "cylinder4", "timingOffset"],
   battery: ["initialCharge", "condition", "starterEfficiency", "alternatorEfficiency", "parasiticDrain"],
   chassis: ["massMultiplier", "frontWeightBias", "centerOfMassHeight", "ackermann", "frontAntiRoll", "rearAntiRoll"],
-  engine: ["torqueMultiplier", "compression", "frictionMultiplier", "damage"], fuel: ["initialFuel", "fuelLeak"],
+  engine: ["torqueMultiplier", "compression", "frictionMultiplier", "damage"],
   transmission: ["clutchEfficiency", "efficiency", "shiftDelay", "fluidLeak"], drivetrain: ["differentialEfficiency", "driveshaftCondition", "cvJointCondition"],
   tyres: ["initialPressure", "tread", "gripMultiplier", "puncture"], axles: ["bearingCondition", "axleDamage", "imbalance", "rimDamage"],
   suspension: ["stiffnessMultiplier", "dampingMultiplier", "travelMultiplier", "springDamage", "compressionMultiplier", "reboundMultiplier", "damperCondition", "bushingCondition"],

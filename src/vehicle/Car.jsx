@@ -1,3 +1,5 @@
+import { uniqueWarnings } from "../store/telemetryWarnings.js";
+import VehicleEffects from "./VehicleEffects.jsx";
 import SuspensionVisual from "./SuspensionVisual.jsx";
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -20,7 +22,7 @@ const { chassis, physics } = VEHICLE_CONFIG;
 function publish(controller, runtime) {
   const motion = controller.getTelemetry();
   const conditions = runtime.snapshot();
-  useTelemetryStore.getState().updateTelemetry({ ...conditions, ...motion, warnings: [...conditions.warnings, ...motion.warnings] });
+  useTelemetryStore.getState().updateTelemetry({ ...conditions, ...motion, warnings: uniqueWarnings([...conditions.warnings, ...motion.warnings]) });
 }
 
 export default function Car({ bodyRef }) {
@@ -102,7 +104,7 @@ export default function Car({ bodyRef }) {
     <SkidMarks controllerRef={controllerRef} />
     <RigidBody ref={bodyRef} type="dynamic" colliders={false} position={physics.spawnPosition} linearDamping={physics.linearDamping} angularDamping={physics.angularDamping} additionalSolverIterations={2} canSleep={false} ccd>
       <CuboidCollider args={[chassis.width / 2, 0.25, chassis.length / 2]} density={0} friction={0.35} restitution={0} />
-      <group ref={visualRef}><CarBody /></group>
+      <group ref={visualRef}><CarBody /><VehicleEffects /></group>
       {WHEEL_IDS.map((id, index) => <Wheel key={id} index={index} controllerRef={controllerRef} />)}
       <VehicleDebug controllerRef={controllerRef} />
       <SuspensionVisual controllerRef={controllerRef} />

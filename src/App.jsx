@@ -1,4 +1,4 @@
-// src/App.jsx
+import VehicleAudio from "./components/VehicleAudio.jsx";
 import { Keyboard, Mouse, Camera } from "lucide-react";
 import Toolbar from "./components/Toolbar";
 import Sandbox from "./components/Sandbox";
@@ -22,5 +22,5 @@ export default function App() {
   const showDashboard = useSettingsStore(state => state.showDashboard);
   const showWheelTelemetry = useSettingsStore(state => state.showWheelTelemetry);
   const paused = useSettingsStore(state => state.paused);
-  return <div className="flex h-dvh flex-col overflow-hidden bg-zinc-950"><Toolbar /><main className="flex min-h-0 flex-1">{showLab && <MechanicLab />}<section className="relative min-w-0 flex-1"><Sandbox /><DrivingInstructions /><DrivingSettings />{showWheelTelemetry && <WheelTelemetry />}{paused && <div className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded bg-yellow-500 px-4 py-1 text-xs font-bold text-zinc-950">PHYSICS PAUSED</div>}{showDashboard && <Dashboard />}</section></main></div>;
+  return <div className="flex h-dvh flex-col overflow-hidden bg-zinc-950"><VehicleAudio /><Toolbar /><main className="flex min-h-0 flex-1">{showLab && <MechanicLab />}<section className="relative min-w-0 flex-1"><Sandbox /><DrivingInstructions /><DrivingSettings />{showWheelTelemetry && <WheelTelemetry />}{paused && <div className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded bg-yellow-500 px-4 py-1 text-xs font-bold text-zinc-950">PHYSICS PAUSED</div>}{showDashboard && <Dashboard />}</section></main></div>;
 }
