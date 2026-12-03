@@ -1,3 +1,4 @@
+import SuspensionVisual from "./SuspensionVisual.jsx";
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RigidBody, CuboidCollider, useRapier, useBeforePhysicsStep, useAfterPhysicsStep } from "@react-three/rapier";
@@ -104,6 +105,7 @@ export default function Car({ bodyRef }) {
       <group ref={visualRef}><CarBody /></group>
       {WHEEL_IDS.map((id, index) => <Wheel key={id} index={index} controllerRef={controllerRef} />)}
       <VehicleDebug controllerRef={controllerRef} />
+      <SuspensionVisual controllerRef={controllerRef} />
     </RigidBody>
     </>
   );

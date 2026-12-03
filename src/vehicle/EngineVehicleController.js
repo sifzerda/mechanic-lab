@@ -1,3 +1,4 @@
+import { createSuspensionState, stepSuspension } from "../mechanics/suspensionSimulation.js";
 import { Vector3, Quaternion } from "three";
 import { createAxleState, stepAxle } from "../mechanics/axleSimulation.js";
 import { createTyreState, stepTyre, surfaceAt } from "../mechanics/tyreSimulation.js";
@@ -34,6 +35,8 @@ export class EngineVehicleController extends VehicleController {
     this.tyreStates = WHEEL_IDS.map(() => createTyreState());
     this.axleStates = WHEEL_IDS.map(() => createAxleState());
     this.axleImpulse = new Vector3();
+    this.suspensionStates = WHEEL_IDS.map(() => createSuspensionState());
+    this.suspensionImpulse = new Vector3();
     this.seizureAngles = [0,0,0,0];
     this.tyreVectors = { forward: new Vector3(), side: new Vector3(), velocity: new Vector3(), rotation: new Quaternion() };
     this.electricalSupply = false;
@@ -61,6 +64,9 @@ export class EngineVehicleController extends VehicleController {
     });
     if (this.engineResetEpochs) WHEEL_IDS.forEach((id,i) => {
       if (["all", "axles", `axles:${id}`].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.axleStates[i] = createAxleState(storeState.mechanics.axles[id].bearingCondition);
+    });
+    if (this.engineResetEpochs) WHEEL_IDS.forEach((id,i) => {
+      if (["all", "suspension", `suspension:${id}`].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.suspensionStates[i] = createSuspensionState();
     });
     this.ignitionSettings = storeState.mechanics.ignition;
     this.engineResetEpochs = epochs;
@@ -117,11 +123,30 @@ export class EngineVehicleController extends VehicleController {
       }
     });
   }
+  updateSuspension(mechanics, dt, preferences) {
+    const v=this.controller, { suspension, physics }=VEHICLE_CONFIG;
+    WHEEL_IDS.forEach((id,i)=>{
+      const contact=v.wheelIsInContact(i);
+      const data=stepSuspension(this.suspensionStates[i],mechanics.suspension[id],{contact,length:v.wheelSuspensionLength(i),load:Math.min(physics.maxSuspensionForce,v.wheelSuspensionForce(i)??0),restLength:suspension.restLength,travel:suspension.travel,stiffness:physics.suspensionStiffness,compression:physics.suspensionCompression,relaxation:physics.suspensionRelaxation},dt,preferences.simulationSpeed,preferences.secondaryDamage);
+      v.setWheelSuspensionStiffness(i,data.stiffness);
+      v.setWheelSuspensionCompression(i,data.compression);
+      v.setWheelSuspensionRelaxation(i,data.rebound);
+      v.setWheelMaxSuspensionTravel(i,data.stroke);
+      const grip=v.wheelSideFrictionStiffness(i)??physics.sideFrictionStiffness;
+      v.setWheelSideFrictionStiffness(i,grip*(.75+.25*data.bushingCondition));
+      const point=contact?v.wheelHardPoint(i):null;
+      if(point && data.bumpForce>0){
+        this.suspensionImpulse.set(0,data.bumpForce*dt,0).applyQuaternion(this.body.rotation());
+        this.body.applyImpulseAtPoint(this.suspensionImpulse,point,true);
+      }
+    });
+  }
   applyWheelControls(input, mechanics, dt) {
     const preferences = useSettingsStore.getState();
     const mode = preferences.transmissionMode;
     this.currentHandbrake = input.handbrake;
     this.updateTyres(mechanics, dt, preferences.simulationSpeed);
+    this.updateSuspension(mechanics, dt, preferences);
     this.updateAxles(mechanics, dt, preferences);
     const electrical = this.electrical;
     electrical.ignition = input.ignitionOn;
@@ -215,11 +240,12 @@ export class EngineVehicleController extends VehicleController {
   getTelemetry() {
     const base = super.getTelemetry();
     const engineValues = engineTelemetry(this.engineState);
-    return { ...base, ...engineValues, axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
+    return { ...base, ...engineValues, suspensionData: this.suspensionStates.map(s=>s.data ? {...s.data} : null), axleData: this.axleStates.map(s=>s.data ? {...s.data} : null), tyreData: this.tyreStates.map(t=>t.data ? {...t.data} : null), batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...this.suspensionStates.flatMap((s,i)=>s.data?.temperature > 110 ? [{id:`damper-hot-${i}`,label:`${WHEEL_IDS[i]} damper overheating`}] : []), ...this.axleStates.flatMap((s,i)=>s.data?.seizure > .5 ? [{id:`bearing-seizure-${i}`,label:`${WHEEL_IDS[i]} bearing seizure`}] : s.data?.temperature > 100 ? [{id:`bearing-hot-${i}`,label:`${WHEEL_IDS[i]} bearing overheating`}] : []), ...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
   }
   reset() {
     super.reset();
     this.seizureAngles.fill(0);
+    this.suspensionStates.forEach(s=>{s.previousLength=null; s.data=null;});
     this.drivetrainState = createDrivetrainState();
     // Position reset is not a repair or an engine restart.
     this.gearState = createTransmissionState();

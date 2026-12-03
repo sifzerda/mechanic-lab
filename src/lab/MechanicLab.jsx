@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, RotateCcw, SlidersHorizontal } from "lucide-react";
 import useMechanicStore from "../store/useMechanicStore.js";
-import { createMechanicDefaults } from "../mechanics/mechanicDefaults.js";
+import { createMechanicDefaults } from "../mechanics/extendedMechanicDefaults.js";
 import { WHEEL_IDS } from "../vehicle/vehicleConfig.js";
-import { MECHANIC_CATEGORIES } from "./mechanicDefinitions.js";
+import { SUSPENSION_PARAMETERS } from "./suspensionDefinition.js";
+import { MECHANIC_CATEGORIES as BASE_CATEGORIES } from "./mechanicDefinitions.js";
 import { FAULT_PRESETS, getCategoryChanges, getParameterStatus, getSelectionValue } from "./faultPresets.js";
 import ParameterControl, { formatParameter } from "./ParameterControl.jsx";
 import WheelSelector from "./WheelSelector.jsx";
 import RuntimeReadout, { CategoryRuntime } from "./RuntimeReadout.jsx";
 
+const MECHANIC_CATEGORIES = BASE_CATEGORIES.map(c => c.id === "suspension" ? {...c, parameters:[...c.parameters,...SUSPENSION_PARAMETERS]} : c);
 const DEFAULTS = createMechanicDefaults();
 
 function PresetPicker({ category, wheel }) {

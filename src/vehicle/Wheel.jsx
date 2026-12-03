@@ -18,7 +18,7 @@ function Wheel({ index, controllerRef }) {
     const phase = axle?.phase ?? 0;
     rotationRef.current.rotation.x = -(vehicle.wheelRotation(index) ?? 0) - extra + (wrapper.seizureAngles?.[index] ?? 0);
     if (wobbleRef.current) {
-      wobbleRef.current.rotation.z = Math.sin(phase) * (axle?.wobble ?? 0);
+      wobbleRef.current.rotation.z = Math.sin(phase) * (axle?.wobble ?? 0) + (index % 2 === 0 ? 1 : -1) * (wrapper.suspensionStates?.[index]?.data?.camber ?? 0);
       wobbleRef.current.position.y = Math.cos(phase) * (axle?.runout ?? 0);
     }
   });

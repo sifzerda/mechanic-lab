@@ -1,0 +1,24 @@
+import { describe, it, expect } from "vitest";
+import { createSuspensionState, stepSuspension, SUSPENSION_EXTRA } from "../src/mechanics/suspensionSimulation.js";
+const config={...SUSPENSION_EXTRA,stiffnessMultiplier:1,dampingMultiplier:1,travelMultiplier:1,springDamage:0};
+const sample={contact:true,length:.25,load:3500,restLength:.3,travel:.18,stiffness:30,compression:4.4,relaxation:4.8};
+const run=(settings={},input={},state=createSuspensionState(),dt=1/120,scale=1,secondary=false)=>stepSuspension(state,{...config,...settings},{...sample,...input},dt,scale,secondary);
+describe("Suspension simulation",()=>{
+  it("preserves factory settings",()=>{const d=run();expect(d.stiffness).toBe(30);expect(d.compression).toBe(4.4);expect(d.rebound).toBe(4.8);});
+  it("removes spring support when broken",()=>expect(run({springDamage:1}).stiffness).toBe(0));
+  it("adjusts compression independently",()=>expect(run({compressionMultiplier:.5}).compression).toBe(2.2));
+  it("adjusts rebound independently",()=>expect(run({reboundMultiplier:.5}).rebound).toBe(2.4));
+  it("reduces damping with worn shocks",()=>expect(run({damperCondition:.5}).compression).toBe(2.2));
+  it("detects bottoming",()=>expect(run({}, {length:.13}).bottoming).toBe(true));
+  it("bounds bump force",()=>{const d=run({}, {length:.01});expect(d.bumpForce).toBeGreaterThan(0);expect(d.bumpForce).toBeLessThanOrEqual(4500);});
+  it("detects unloaded suspension",()=>expect(run({}, {contact:false}).topping).toBe(true));
+  it("does not apply bump force airborne",()=>expect(run({}, {contact:false,length:.01}).bumpForce).toBe(0));
+  it("measures compression velocity",()=>{const s=createSuspensionState();run({}, {},s);expect(run({}, {length:.24},s).velocity).toBeGreaterThan(0);});
+  it("avoids false velocity on contact recovery",()=>{const s=createSuspensionState();run({}, {contact:false},s);expect(run({}, {length:.15},s).velocity).toBe(0);});
+  it("heats a moving damper",()=>{const s=createSuspensionState();run({}, {},s);expect(run({}, {length:.21},s).temperature).toBeGreaterThan(20);});
+  it("fades when hot",()=>{const s=createSuspensionState();s.temperature=150;expect(run({}, {},s).compression).toBeLessThan(4.4);});
+  it("cools when stationary",()=>{const s=createSuspensionState();s.temperature=150;expect(run({}, {},s,1).temperature).toBeLessThan(150);});
+  it("wears only with secondary damage enabled",()=>{const a=createSuspensionState(),b=createSuspensionState();a.temperature=b.temperature=150;run({}, {},a,1,10,true);run({}, {},b,1,10,false);expect(a.wear).toBeGreaterThan(0);expect(b.wear).toBe(0);});
+  it("increases visual camber with worn bushings",()=>expect(run({bushingCondition:0}).camber).toBeGreaterThan(run().camber));
+  it("keeps wheel state independent",()=>{const a=createSuspensionState(),b=createSuspensionState();run({}, {},a);expect(b.data).toBe(null);});
+});

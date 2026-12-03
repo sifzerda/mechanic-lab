@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { createMechanicDefaults } from "../mechanics/mechanicDefaults.js";
+import { createMechanicDefaults } from "../mechanics/extendedMechanicDefaults.js";
 import { WHEEL_IDS } from "../vehicle/vehicleConfig.js";
 
 const DEFAULTS = createMechanicDefaults();
@@ -70,7 +70,7 @@ const useMechanicStore = create(persist((set) => ({
   })),
 }), {
   name: "mechanic-lab-mechanics",
-  version: 3,
+  version: 4,
   partialize: (state) => ({ mechanics: state.mechanics }),
   migrate: (persisted) => persisted,
   merge: (persisted, current) => ({ ...current, mechanics: mergeDefaults(DEFAULTS, persisted?.mechanics) }),

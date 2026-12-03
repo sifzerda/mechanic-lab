@@ -1,3 +1,4 @@
+import SuspensionReadout from "./SuspensionReadout.jsx";
 import AxleReadout from "./AxleReadout.jsx";
 import TyreReadout from "./TyreReadout.jsx";
 import { AlertTriangle, Clock3 } from "lucide-react";
@@ -26,7 +27,7 @@ function Meter({ label, value, max = 1, unit = "%", scale = 100, warning = null 
 }
 
 export function CategoryRuntime(props) {
-  return props.category === "axles" ? <AxleReadout wheel={props.wheel} /> : props.category === "tyres" ? <TyreReadout wheel={props.wheel} /> : props.category === "drivetrain" ? <DrivetrainReadout /> : props.category === "ignition" ? <IgnitionReadout /> : props.category === "battery" ? <ElectricalReadout /> : props.category === "engine" ? <EngineReadout /> : props.category === "transmission" ? <TransmissionReadout /> : <FluidReadout {...props} />;
+  return props.category === "suspension" ? <SuspensionReadout wheel={props.wheel} /> : props.category === "axles" ? <AxleReadout wheel={props.wheel} /> : props.category === "tyres" ? <TyreReadout wheel={props.wheel} /> : props.category === "drivetrain" ? <DrivetrainReadout /> : props.category === "ignition" ? <IgnitionReadout /> : props.category === "battery" ? <ElectricalReadout /> : props.category === "engine" ? <EngineReadout /> : props.category === "transmission" ? <TransmissionReadout /> : <FluidReadout {...props} />;
 }
 
 function FluidReadout({ category, wheel }) {
