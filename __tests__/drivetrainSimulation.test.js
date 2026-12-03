@@ -1,0 +1,22 @@
+import { describe, it, expect } from "vitest";
+import { createDrivetrainState, drivetrainHealth, stepDrivetrain, tractionCapacity } from "../src/mechanics/drivetrainSimulation.js";
+const healthy = { driveshaftCondition: 1, differentialEfficiency: 1, cvJointCondition: 1 };
+const wheel = { contact: true, load: 4000, grip: 1.8, condition: 1, lateralForce: 0 };
+const input = { wheels: [wheel, wheel], radius: 0.32, axleTorque: 1000, roadSpeed: 5, steering: 0 };
+const run = (overrides = {}, settings = healthy, state = createDrivetrainState()) => stepDrivetrain(state, settings, { ...input, ...overrides }, 1 / 120);
+describe("Front drivetrain", () => {
+  it("splits healthy torque equally", () => { const d = run(); expect(d.wheels[0].torque).toBe(500); expect(d.wheels[1].torque).toBe(500); });
+  it("preserves reverse torque sign", () => expect(run({ axleTorque: -1000 }).outputTorque).toBe(-1000));
+  it("limits both sides to the weaker wheel", () => { const d = run({ wheels: [{ ...wheel, grip: 0.1 }, wheel] }); expect(d.wheels[0].torque).toBeCloseTo(83.2); expect(d.wheels[1].torque).toBeCloseTo(83.2); });
+  it("loses usable torque with an airborne wheel", () => expect(run({ wheels: [{ ...wheel, contact: false }, wheel] }).outputTorque).toBe(0));
+  it("estimates spin on the low-grip side", () => { const d = run({ wheels: [{ ...wheel, grip: 0.1 }, wheel] }); expect(d.wheels[0].slip).toBeGreaterThan(0); expect(d.wheels[1].slip).toBe(0); });
+  it("returns zero torque for a broken driveshaft", () => expect(run({}, { ...healthy, driveshaftCondition: 0 }).outputTorque).toBe(0));
+  it("returns zero torque for failed CV path", () => expect(run({}, { ...healthy, cvJointCondition: 0 }).outputTorque).toBe(0));
+  it("accounts for differential efficiency", () => expect(run({}, { ...healthy, differentialEfficiency: 0.4 }).outputTorque).toBe(400));
+  it("adds resistance for worn CV joints", () => expect(run({}, { ...healthy, cvJointCondition: 0.5 }).drag).toBeGreaterThan(0));
+  it("reduces capacity during cornering", () => expect(tractionCapacity({ ...wheel, lateralForce: 2000 }, 0.32)).toBeLessThan(tractionCapacity(wheel, 0.32)));
+  it("reduces capacity for damaged axles", () => expect(run({ wheels: [{ ...wheel, condition: 0 }, wheel] }).outputTorque).toBe(0));
+  it("decays estimated spin when torque is removed", () => { const s = createDrivetrainState(); const first = run({ wheels: [{ ...wheel, grip: 0 }, wheel] }, healthy, s).wheels[0].spinOmega; expect(run({ axleTorque: 0 }, healthy, s).wheels[0].spinOmega).toBeLessThan(first); });
+  it("clamps path efficiency", () => expect(drivetrainHealth({ ...healthy, cvJointCondition: 2 })).toBe(1));
+  it("produces no spin on healthy wheels without demand", () => expect(run({ axleTorque: 0 }).wheels[0].slip).toBe(0));
+});

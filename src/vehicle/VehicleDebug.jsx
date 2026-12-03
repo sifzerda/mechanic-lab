@@ -2,12 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
-
-import {
-  ArrowHelper, BufferGeometry, BufferAttribute,
-  Line, LineBasicMaterial, Vector3, Quaternion,
-} from "three";
-
+import { ArrowHelper, BufferGeometry, BufferAttribute, Line, LineBasicMaterial, Vector3, Quaternion } from "three";
 import useSettingsStore from "../store/useSettingsStore";
 import { VEHICLE_CONFIG, WHEEL_POSITIONS } from "./vehicleConfig";
 
@@ -18,12 +13,7 @@ const { timeStep } = VEHICLE_CONFIG.physics;
 function createArrow(color) {
   const arrow = new ArrowHelper(
     new Vector3(0, 1, 0),
-    new Vector3(),
-    1,
-    color,
-    0.15,
-    0.08
-  );
+    new Vector3(), 1, color, 0.15, 0.08);
 
   arrow.visible = false;
 
@@ -36,19 +26,9 @@ function WheelDebug({ index, controllerRef }) {
 
   const objects = useMemo(() => {
     const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array(6), 3));
 
-    geometry.setAttribute(
-      "position", new BufferAttribute(new Float32Array(6), 3)
-    );
-
-    const ray = new Line(
-      geometry,
-      new LineBasicMaterial({
-        color: "#22c55e",
-        depthTest: false,
-      })
-    );
-
+    const ray = new Line(geometry, new LineBasicMaterial({ color: "#22c55e", depthTest: false, }));
     ray.frustumCulled = false;
 
     return {
@@ -88,16 +68,8 @@ function WheelDebug({ index, controllerRef }) {
     const length = Math.min(magnitude / 3000, 3);
 
     arrow.position.copy(objects.origin);
-
-    arrow.setDirection(
-      direction.multiplyScalar(Math.sign(force))
-    );
-
-    arrow.setLength(
-      length,
-      Math.min(0.16, length * 0.35),
-      Math.min(0.09, length * 0.2)
-    );
+    arrow.setDirection(direction.multiplyScalar(Math.sign(force)));
+    arrow.setLength(length, Math.min(0.16, length * 0.35), Math.min(0.09, length * 0.2));
   }
 
   useFrame(() => {
@@ -107,7 +79,6 @@ function WheelDebug({ index, controllerRef }) {
     if (!vehicle) return;
 
     const { ray, normalArrow, forwardArrow, sideArrow } = objects;
-
     const [x, y, z] = WHEEL_POSITIONS[index];
 
     const length = vehicle.wheelSuspensionLength(index) ?? restLength;
@@ -157,29 +128,15 @@ function WheelDebug({ index, controllerRef }) {
       .normalize();
 
     const angle = vehicle.wheelSteering(index) ?? 0;
-
     objects.side.set(Math.cos(angle), 0, -Math.sin(angle));
 
     // Project the wheel axle onto the contact plane.
-    objects.side.addScaledVector(
-      objects.normal,
-      -objects.side.dot(objects.normal)
-    ).normalize();
+    objects.side.addScaledVector(objects.normal, -objects.side.dot(objects.normal)).normalize();
+    objects.forward.crossVectors(objects.normal, objects.side).normalize();
 
-    objects.forward.crossVectors(
-      objects.normal, objects.side
-    ).normalize();
-
-    const suspensionForce = Math.min(
-      vehicle.wheelSuspensionForce(index) ?? 0,
-      VEHICLE_CONFIG.physics.maxSuspensionForce
-    );
-
-    const longitudinalForce =
-      (vehicle.wheelForwardImpulse(index) ?? 0) / timeStep;
-
-    const lateralForce =
-      (vehicle.wheelSideImpulse(index) ?? 0) / timeStep;
+    const suspensionForce = Math.min(vehicle.wheelSuspensionForce(index) ?? 0, VEHICLE_CONFIG.physics.maxSuspensionForce);
+    const longitudinalForce = (vehicle.wheelForwardImpulse(index) ?? 0) / timeStep;
+    const lateralForce = (vehicle.wheelSideImpulse(index) ?? 0) / timeStep;
 
     updateArrow(normalArrow, objects.normal, suspensionForce);
     updateArrow(forwardArrow, objects.forward, longitudinalForce);
@@ -198,9 +155,7 @@ function WheelDebug({ index, controllerRef }) {
 
 function CenterOfMass({ controllerRef }) {
   const marker = useMemo(() => new Vector3(), []);
-
   const show = useSettingsStore((state) => state.showForceVectors);
-
   const meshRef = useMemo(() => ({ current: null }), []);
 
   useFrame(() => {

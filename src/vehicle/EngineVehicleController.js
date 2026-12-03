@@ -4,6 +4,7 @@ import { VEHICLE_CONFIG, WHEEL_IDS } from "./vehicleConfig.js";
 import { createEngineState, stepEngine, engineTelemetry, omegaToRPM, rpmToOmega, engineHealth } from "../mechanics/engineSimulation.js";
 import { createElectricalState, stepElectrical } from "../mechanics/electricalSimulation.js";
 import { createIgnitionState, stepIgnition, ignitionHealth, ignitionTelemetry } from "../mechanics/ignitionSimulation.js";
+import { createDrivetrainState, drivetrainHealth, stepDrivetrain } from "../mechanics/drivetrainSimulation.js";
 const { engine, wheels } = VEHICLE_CONFIG;
 import { createTransmissionState, stepTransmission } from "../mechanics/transmissionSimulation.js";
 import useSettingsStore from "../store/useSettingsStore.js";
@@ -26,6 +27,7 @@ export class EngineVehicleController extends VehicleController {
     this.engineState.running = false;
     this.engineState.omega = 0;
     this.runtime = null;
+    this.drivetrainState = createDrivetrainState();
     this.electricalSupply = false;
   }
   syncRuntime(runtime, storeState) {
@@ -45,10 +47,11 @@ export class EngineVehicleController extends VehicleController {
       this.gear = 0;
     }
     if (this.engineResetEpochs && ["ignition", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.ignitionState = createIgnitionState();
+    if (this.engineResetEpochs && ["drivetrain", "all"].some(key => (epochs[key] ?? 0) !== (this.engineResetEpochs[key] ?? 0))) this.drivetrainState = createDrivetrainState();
     this.ignitionSettings = storeState.mechanics.ignition;
     this.engineResetEpochs = epochs;
   }
-  calculateDriveForce() { return this.driveForce; }
+  calculateDriveForce() { return 0; } // Base controller supplies steering and service brakes only.
   updateTemporaryEngine() { /* Stage 6 uses crankshaft integration instead. */ }
   updatePedals(input, dt) {
     if (useSettingsStore.getState().transmissionMode !== "manual") return super.updatePedals(input, dt);
@@ -91,41 +94,61 @@ export class EngineVehicleController extends VehicleController {
     const { ratio, connected, efficiency } = result;
     const gear = this.gear;
     const throttleMatches = mode === "manual" || Math.abs(demand) < 0.01 || Math.sign(demand) === Math.sign(ratio);
-    const path = clamp(mechanics.drivetrain.driveshaftCondition * mechanics.drivetrain.differentialEfficiency, 0, 1);
-    const axleCapacity = (1 - mechanics.axles.FL.axleDamage + 1 - mechanics.axles.FR.axleDamage) / 2;
+    const path = drivetrainHealth(mechanics.drivetrain);
+    const axleCapacity = Math.min(1 - mechanics.axles.FL.axleDamage, 1 - mechanics.axles.FR.axleDamage);
     const engagement = result.engagement * path * clamp(axleCapacity, 0, 1);
-    const shaftRPM = omegaToRPM(speed / wheels.radius * Math.abs(ratio));
+    const rollingOmega = this.signedSpeed / wheels.radius;
+    const spinOmega = this.drivetrainState.spin.reduce((sum, value) => sum + value, 0) / 2;
+    const shaftOmega = Math.abs(rollingOmega + spinOmega) * Math.abs(ratio);
+    const shaftRPM = omegaToRPM(shaftOmega);
     this.transmissionData = { mode, gear: this.gear, targetGear: this.gearState.targetGear, shifting: this.gearState.shifting, remaining: this.gearState.remaining, rejected: this.gearState.rejected, ratio, engagement, slipRPM: Math.abs(engineRPM - shaftRPM), shaftRPM, efficiency, fluid: this.transmissionFluid };
     this.ignitionSettings = mechanics.ignition;
     const ignitionFactor = stepIgnition(this.ignitionState, mechanics.ignition, engineRPM, this.engineState.running && this.electricalSupply && this.fuelAvailable && !this.engineState.limiter, dt);
     stepEngine(this.engineState, engine, mechanics.engine, {
       ignitionFactor,
       throttle: throttleMatches || gear === 0 ? Math.abs(demand) : 0,
-      shaftOmega: speed / wheels.radius * Math.abs(ratio), engagement: electrical.cranking ? 0 : engagement, fuelAvailable: this.fuelAvailable, externalIgnition: true, electricalSupply: this.electricalSupply,
+      shaftOmega, engagement: electrical.cranking ? 0 : engagement, fuelAvailable: this.fuelAvailable, externalIgnition: true, electricalSupply: this.electricalSupply,
     }, dt);
     if (electrical.cranking && !this.engineState.running) this.engineState.omega = rpmToOmega(electrical.crankRPM);
     const torque = this.engineState.clutchTorque;
-    // The base controller applies individual axle damage and wheel resistance.
-    // A negative transferred torque is braking, never reverse propulsion.
-    this.driveForce = connected && throttleMatches && this.brake < 0.05 ? Math.max(0, torque) * ratio * efficiency / wheels.radius : 0;
-    this.engineBrakeForce = connected && speed > 0.6 ? Math.max(0, -torque) * Math.abs(ratio) * efficiency / wheels.radius : 0;
-    if (gear < 0 && speed >= VEHICLE_CONFIG.physics.maxReverseSpeed) this.driveForce = 0;
+    const driveAllowed = connected && throttleMatches && this.brake < 0.05 && !(gear < 0 && speed >= VEHICLE_CONFIG.physics.maxReverseSpeed);
+    const axleTorque = driveAllowed ? Math.max(0, torque) * ratio * efficiency : 0;
+    // Previous raycast step gives contact, load and lateral impulse estimates.
+    const contacts = [0, 1].map(i => ({
+      contact: this.controller.wheelIsInContact(i),
+      load: Math.min(VEHICLE_CONFIG.physics.maxSuspensionForce, this.controller.wheelSuspensionForce(i) ?? 0),
+      grip: this.controller.wheelFrictionSlip(i) ?? 0,
+      lateralForce: (this.controller.wheelSideImpulse(i) ?? 0) / dt,
+      condition: 1 - mechanics.axles[WHEEL_IDS[i]].axleDamage,
+    }));
+    const data = stepDrivetrain(this.drivetrainState, mechanics.drivetrain, { wheels: contacts, radius: wheels.radius, axleTorque, roadSpeed: this.signedSpeed, steering: this.steering }, dt);
+    this.driveForce = data.outputTorque / wheels.radius;
+    this.engineBrakeForce = connected && speed > 0.6 ? Math.max(0, -torque) * Math.abs(ratio) * efficiency * path / wheels.radius : 0;
     super.applyWheelControls(input, mechanics, dt);
-    if (this.engineBrakeForce > 0) {
-      for (let i = 0; i < 2; i++) {
-        const axle = mechanics.axles[WHEEL_IDS[i]];
+    for (let i = 0; i < 2; i++) {
+      const baseline = this.controller.wheelBrake(i) ?? 0;
+      const resistance = baseline + data.drag * dt / 2;
+      const force = data.wheels[i].torque / wheels.radius;
+      if (driveAllowed && force !== 0 && !input.handbrake) {
+        const net = Math.abs(force) - resistance / dt;
+        this.controller.setWheelEngineForce(i, Math.sign(force) * Math.max(0, net));
+        this.controller.setWheelBrake(i, Math.max(0, -net) * dt);
+      } else {
         this.controller.setWheelEngineForce(i, 0);
-        this.controller.setWheelBrake(i, (this.controller.wheelBrake(i) ?? 0) + this.engineBrakeForce * (1 - axle.axleDamage) * dt / 2);
+        const engineBrake = Math.min(this.engineBrakeForce / 2, data.wheels[i].capacity / wheels.radius);
+        this.controller.setWheelBrake(i, resistance + engineBrake * dt);
       }
     }
   }
+
   getTelemetry() {
     const base = super.getTelemetry();
     const engineValues = engineTelemetry(this.engineState);
-    return { ...base, ...engineValues, batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
+    return { ...base, ...engineValues, batteryVoltage: this.electrical.voltage, electricalData: { ...this.electrical }, ignitionData: this.ignitionSettings ? ignitionTelemetry(this.ignitionState, this.ignitionSettings) : null, gear: this.gear, drivetrainData: this.drivetrainState.data, transmissionData: this.transmissionData, engineData: { ...engineValues.engineData, driveForce: this.driveForce, engineBrakeForce: this.engineBrakeForce }, warnings: [...(this.drivetrainState.data?.limited ? [{ id: "traction-limit", label: "Driven wheel traction limited" }] : []), ...(this.engineState.running && this.ignitionSettings && ignitionHealth(this.ignitionSettings) < 0.85 ? [{ id: "ignition-fault", label: "Reduced ignition efficiency / possible misfires" }] : []), ...(this.engineState.stalledReason ? [{ id: "engine-stall", label: this.engineState.stalledReason }] : []), ...(this.electricalFailure ? [{ id: "electrical-failure", label: "Engine stopped: electrical supply lost" }] : []), ...(this.engineState.running && this.electrical.batteryCurrent < -1 ? [{ id: "charging-fault", label: "Battery discharging while engine runs" }] : [])] };
   }
   reset() {
     super.reset();
+    this.drivetrainState = createDrivetrainState();
     // Position reset is not a repair or an engine restart.
     this.gearState = createTransmissionState();
     this.transmissionData = null;
